@@ -1,0 +1,38 @@
+site_name: Suspendo
+site_description: >-
+  Coroutine-native durable execution for Kotlin — suspend a step, survive a crash.
+site_url: https://suspendo-dev.github.io/suspendo-docs/
+repo_url: https://github.com/suspendo-dev/suspendo
+repo_name: suspendo-dev/suspendo
+copyright: Apache-2.0
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.instant
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  icon:
+    repo: fontawesome/brands/github
+
+markdown_extensions:
+  - admonition
+  - pymdownx.superfences
+  - pymdownx.highlight
+
+nav:
+  - Home: index.md
+  - Landscape: landscape.md
+  - Design notes: design-notes.md
+  - Roadmap: roadmap.md
