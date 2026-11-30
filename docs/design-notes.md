@@ -113,9 +113,76 @@ through an injectable `delay` functor on `Suspendo.workflow(..., delay = ...)`
 so tests drive retries with virtual time and never sleep for real. Cross-restart
 retry budgets belong to recovery (D5).
 
-*(D9 — cancellation semantics — is tracked separately under
-[open question 2](#open-questions) /
-[#45](https://github.com/suspendo-dev/suspendo/issues/45).)*
+**D9 — cancellation semantics: minimal journaling, structural separation from
+step timeout** (resolves open question 2, issue
+[#45](https://github.com/suspendo-dev/suspendo/issues/45), 2026-12-01). Four
+distinct cancellation mechanisms exist across Suspendo, each operating at its
+own layer:
+
+- **Host shutdown drain (D6)** — `WorkerHost.drain(drainTimeout)` stops pulling
+  new work and waits for in-flight steps to finish within `drainTimeout` (steps
+  that finish journal `Completed` or `Failed` and release their leases
+  normally). If the drain window elapses (`DrainResult.TimedOut`),
+  `WorkerHost.close()` cancels remaining worker coroutines; those in-flight
+  steps exit as external cancellations below, their lease heartbeats stop, and
+  a surviving worker adopts the run on the next `claimNext` once the lease
+  expires (D5).
+- **Admin `kill` (`AdminWriteOps.kill`,
+  [#32](https://github.com/suspendo-dev/suspendo/pull/32))** — deliberately
+  *not* preemptive coroutine cancellation and no protocol change (`StepStatus`
+  stays `RUNNING` / `COMPLETED` / `FAILED`; `Completed` remains the only
+  terminal status). Runs holding an unexpired lease (`lease_until > now()`) are
+  refused with `AdminWriteResult.LIVE_LEASE` (`409 Conflict`) rather than
+  silently racing an active worker. For unleased or expired-lease runs, `kill`
+  marks non-completed steps `FAILED` (`retryable = false`,
+  `error_message = 'killed by admin'`), clears any expired lease, and leaves
+  `COMPLETED` steps untouched; `PostgresJournal.claimNext` skips killed rows
+  unless an operator later calls `retry(workflowId)`.
+- **External coroutine cancellation of a running workflow** — host shutdown
+  after drain overrun, caller cancellation of the enclosing coroutine or scope,
+  or an outer `withTimeout` wrapping the whole workflow (which arrives as a
+  `TimeoutCancellationException` once `coroutineContext.isActive` is `false`).
+  Sharing **D11**'s structural distinction (`WorkflowContext.classifyFailure`),
+  external cancellation always propagates immediately **without** journaling
+  `Failed` and **without** retrying or consuming a retry attempt;
+  `PostgresWorker` rethrows `CancellationException` and cancels the lease
+  heartbeat in `finally`.
+- **Per-step execution timeout (D11)** — the sole cancellation converted into a
+  journaled failure: when the step's own `withTimeout(timeout)` fires while the
+  workflow coroutine is still active, the block is cancelled cooperatively and
+  the engine journals `StepOutcome.Failed(timeout message, retryable, attempt)`
+  under D8's retry budget, surfacing `StepTimedOutException` or
+  `StepRetriesExhaustedException` (never `CancellationException`).
+
+*Decision:* cancellation journaling stays **minimal** — external coroutine
+cancellation journals **nothing**. A cancelled step is *unfinished*, not failed:
+its row remains `RUNNING` (or absent if cancelled before `markRunning`), its
+lease expires after the worker stops renewing it, and a later replay re-adopts
+the run from the last `COMPLETED` step (D2/D5). This formalizes the same
+posture **D11** already depends on, for two reasons: (1) journaling external
+cancellations as `Failed` would **poison D8 retry semantics** — `retryable`
+encodes the step's retry-policy verdict (`attempt < retry.maxAttempts`), so
+writing `Failed` on a routine deploy or drain timeout would make `retryable`
+lie, skew `attempt` counts, and pollute failure metrics with non-failures; and
+(2) it would **make admin `kill` / `retry` ambiguous**, blurring the boundary
+between business/timeout failures (adoptable), operator kills (excluded from
+`claimNext` by the `killed by admin` sentinel), and host restarts mid-step.
+
+*Workflow-level status and known limitation:* because Suspendo's v1 journal is
+step-keyed (`(workflow_id, step_name)`) with no run-header row and external
+cancellation writes nothing, a workflow cancelled before any step is journaled
+leaves zero rows — after restart it is indistinguishable from a workflow that
+was never started (and one cancelled mid-step leaves only a `RUNNING` row,
+indistinguishable from a crash replay). This is a **known, accepted
+limitation** for v1, with the operational consequence that there is **no
+durable audit trail of external cancellations** until a workflow run-header
+table (`suspendo_workflows`, tracked in
+[#60](https://github.com/suspendo-dev/suspendo/issues/60) and D10's v2 scope)
+makes workflow-level `CANCELLED` status representable (and gives preemptive
+cancellation of live-leased runs a place to land if ever needed). Until
+[#60](https://github.com/suspendo-dev/suspendo/issues/60) lands, operators who
+need a durable permanent stop use admin `kill`, and observe shutdown-induced
+cancellations through application logs and `SuspendoDrainResultKey`.
 
 **D10 — workflow versioning via append-only discipline + step-schema hash
 guardrails (proposed, issue [#49](https://github.com/suspendo-dev/suspendo/issues/49)).**
@@ -148,13 +215,17 @@ budget and attempt counter. As the final failure it surfaces as
 `StepTimedOutException` (single-attempt) or as the last cause of
 `StepRetriesExhaustedException` (multi-attempt) — deliberately **not** as a
 `CancellationException`, so a caller catching cancellations to mean "the host
-shut me down" cannot mistake a durable step failure for a shutdown. The two
-meanings are told apart structurally: a `TimeoutCancellationException` is
-treated as our timeout only while the workflow coroutine is still active, so an
-external cancellation — host shutdown, admin kill, or an outer `withTimeout`
-cancelling the whole workflow, which also arrives as a
-`TimeoutCancellationException` — always propagates without journaling
-`Failed`. Timeout does **not** un-happen anything: cancellation is cooperative
+shut me down" cannot mistake a durable step failure for a shutdown. This forms
+the other half of **D9**'s cancellation contract — the two meanings are told
+apart structurally: a `TimeoutCancellationException` is treated as our per-step
+timeout only while the workflow coroutine is still active, so any external
+cancellation — host shutdown after drain, caller cancellation, or an outer
+`withTimeout` cancelling the whole workflow (which also arrives as a
+`TimeoutCancellationException`) — always propagates without journaling `Failed`
+(see **D9**; admin `kill` is not coroutine cancellation — it refuses
+live-leased runs and marks unleased non-completed steps `FAILED`
+non-retryably). Timeout does **not** un-happen anything: cancellation is
+cooperative
 and stops the block at its next suspension point, but a side effect already
 performed has happened, and the retry (or a later replay) runs on top of it —
 the D2 idempotency contract applies with extra force to any step that sets a
@@ -174,29 +245,24 @@ D8 pins the original-exception-identity contract.
 
 ## Open questions
 
-1. ~~Step results: kotlinx.serialization payload vs in-memory memo only~~ —
-   resolved as D7 (serialized payloads; memo-only stays a documented
-   non-durable fallback).
-2. Cancellation semantics: what cancels what (workflow vs step vs attempt)?
-   Minimal M1 posture (implemented in the step engine): a
-   `CancellationException` escaping a step body propagates **without**
-   journaling `Failed` — a cancelled step is unfinished, not failed, so a
-   later replay re-executes it. For admin `kill` (M2), we chose the
-   no-protocol-change posture: `Completed` remains the only terminal status in
-   `StepStatus`; `kill` marks non-completed steps `FAILED` (`retryable = false`,
-   `killed by admin`), clears any expired lease, refuses live-leased runs
-   (`409 Conflict`), and `PostgresJournal.claimNext` skips killed rows. A
-   dedicated `CANCELLED` status remains a future protocol-change option if
-   preemptive cancellation of live-leased runs is needed. Per-step `timeout`
-   (D11) refines this posture on one axis: the engine's **own** timeout
-   cancellation is converted to a journaled `Failed`, while every external
-   cancellation of the run — host shutdown, admin kill, an outer `withTimeout`
-   — still propagates without journaling.
-3. ~~Retry policy surface: per-step `Backoff` vs workflow-level defaults~~ —
-   resolved as D8 (per-step `RetryPolicy` / `Backoff`, defaulting to
-   `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
-   step's policy still has attempts remaining).
-4. Versioning: what happens to in-flight runs when step code changes? —
-   proposed resolution in [D10](#core-bets) and the full
-   [workflow versioning design doc](workflow-versioning.md)
-   ([#49](https://github.com/suspendo-dev/suspendo/issues/49), awaiting decision).
+1. **Versioning** *(formerly open question 4)*: what happens to in-flight runs
+   when step code changes? — proposed resolution in [D10](#core-bets) and the
+   full [workflow versioning design doc](workflow-versioning.md)
+   ([#49](https://github.com/suspendo-dev/suspendo/issues/49), awaiting
+   decision).
+
+### Resolved
+
+- ~~1. Step results: kotlinx.serialization payload vs in-memory memo only~~ —
+  resolved as **D7** (serialized payloads; memo-only stays a documented
+  non-durable fallback).
+- ~~2. Cancellation semantics: what cancels what (workflow vs step vs attempt)?~~ —
+  resolved as **D9** (minimal cancellation journaling; external coroutine
+  cancellation propagates without journaling `Failed`; admin `kill` marks
+  unleased non-completed rows `FAILED` non-retryably; workflow-level
+  `CANCELLED` status waits on
+  [#60](https://github.com/suspendo-dev/suspendo/issues/60)).
+- ~~3. Retry policy surface: per-step `Backoff` vs workflow-level defaults~~ —
+  resolved as **D8** (per-step `RetryPolicy` / `Backoff`, defaulting to
+  `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
+  step's policy still has attempts remaining).
