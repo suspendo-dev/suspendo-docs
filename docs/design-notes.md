@@ -21,7 +21,9 @@ for step-level idempotency (documented loudly), exactly like DBOS/Restate.
 **D3 — journal-first storage.** One append-only table per backend,
 keyed by `(workflow_id, step_name)` with status `RUNNING` / `COMPLETED` /
 `FAILED` and the serialized result. "Step completes exactly once" = a
-transactional insert unique on that key. Postgres first (`suspendo-postgres`);
+transactional insert unique on that key: a `COMPLETED` record is **terminal**
+and never overwritten; a later attempt may only supersede a *failed* one.
+Postgres first (`suspendo-postgres`);
 the protocol is an interface so SQLite (dev/test) and others can follow.
 
 **D4 — durable sleep is a record, not a delay.** `delayUntil(name, d)`
@@ -51,5 +53,9 @@ shut down cleanly — same shape as the K8s readiness/drain model.
    (payloads enable cross-process resume; memo-only is simpler but recovery
    must re-run steps whose results were lost).
 2. Cancellation semantics: what cancels what (workflow vs step vs attempt)?
+   Minimal M1 posture (implemented in the step engine): a
+   `CancellationException` escaping a step body propagates **without**
+   journaling `Failed` — a cancelled step is unfinished, not failed, so a
+   later replay re-executes it.
 3. Retry policy surface: per-step `Backoff` vs workflow-level defaults.
 4. Versioning: what happens to in-flight runs when step code changes?
