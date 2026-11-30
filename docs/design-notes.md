@@ -113,7 +113,30 @@ through an injectable `delay` functor on `Suspendo.workflow(..., delay = ...)`
 so tests drive retries with virtual time and never sleep for real. Cross-restart
 retry budgets belong to recovery (D5).
 
-**D9 — per-step execution timeout is a journaled failure, never an external
+*(D9 — cancellation semantics — is tracked separately under
+[open question 2](#open-questions) /
+[#45](https://github.com/suspendo-dev/suspendo/issues/45).)*
+
+**D10 — workflow versioning via append-only discipline + step-schema hash
+guardrails (proposed, issue [#49](https://github.com/suspendo-dev/suspendo/issues/49)).**
+Because Suspendo's journal is name-keyed (`(workflow_id, step_name)`, D3) with
+no external routing server or positional event log, v1 avoids Temporal-style
+`patched()` ceremonies and Restate/DBOS-style parallel versioned deployments.
+Instead, v1 pairs explicit authoring discipline (never rename or delete
+in-flight steps; only append new steps at the tail; pin `@SerialName` on step
+DTOs; use `kotlinx.serialization` optional fields or sealed unions for breaking
+payload transitions) with a lightweight **step-schema hash** (`schema_hash`,
+nullable column on `suspendo_step_journal`, SHA-256 of step name, explicit step
+`version`, and canonical `SerialDescriptor` tree) checked on `COMPLETED` replay
+under a configurable `SchemaMismatchPolicy` (`WARN_AND_CONTINUE` default with
+structured warning + metric; `FAIL_FAST` throwing `StepSchemaMismatchException`
+for strict environments). Automatic migration, bytecode hashing, and
+workflow-level pinned version routing (`suspendo_workflows` table + single-JAR
+version router) are deferred to v2. Full problem taxonomy, competitor research,
+option analysis, worked examples, and minimal M-scope live in
+[Workflow versioning](workflow-versioning.md).
+
+**D11 — per-step execution timeout is a journaled failure, never an external
 cancellation** (issue #46, 2026-12-01). A step opts in per attempt via
 `step(name, timeout = Duration.INFINITE, retry = RetryPolicy.none)`: the
 default is INFINITE (steps that never opt in keep byte-for-byte the pre-timeout
@@ -173,4 +196,7 @@ D8 pins the original-exception-identity contract.
    resolved as D8 (per-step `RetryPolicy` / `Backoff`, defaulting to
    `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
    step's policy still has attempts remaining).
-4. Versioning: what happens to in-flight runs when step code changes?
+4. Versioning: what happens to in-flight runs when step code changes? —
+   proposed resolution in [D10](#core-bets) and the full
+   [workflow versioning design doc](workflow-versioning.md)
+   ([#49](https://github.com/suspendo-dev/suspendo/issues/49), awaiting decision).
