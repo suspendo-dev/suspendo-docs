@@ -73,27 +73,46 @@ install(Suspendo) {
   per-status step counts, last activity, lease pair (each field present
   only where the backend reports it honestly).
 - `GET {basePath}/runs/{workflowId}` — one run summary.
+- `POST {basePath}/runs/{workflowId}/retry` — clears any expired lease and
+  marks failed steps retryable so a worker adopts the run again. Completed
+  steps stay skipped on replay.
+- `POST {basePath}/runs/{workflowId}/kill` — marks non-completed steps as
+  non-retryable failures (`FAILED`, `retryable = false`, `killed by admin`)
+  and clears any expired lease so `claimNext` never adopts the run again.
+  Completed steps are untouched.
 
-Status codes: `200`, `404` (unknown workflow id), `501` (the journal lacks
-the `RunListing` capability). Enabling admin with a journal that does not
-implement `RunListing` fails fast at startup with a clear message; the `501`
-is the routes' own defensive answer to an absent capability — through the
-plugin it is unreachable, since the startup check rejects that combination
-first.
+Status codes:
+
+| Route | 200 / 202 | 404 | 409 | 501 |
+|---|---|---|---|---|
+| `GET {basePath}/runs` | `200` JSON array | — | — | lacks `RunListing` |
+| `GET {basePath}/runs/{workflowId}` | `200` run summary | unknown id | — | lacks `RunListing` |
+| `POST {basePath}/runs/{workflowId}/retry` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
+| `POST {basePath}/runs/{workflowId}/kill` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
+
+Enabling admin with a journal that does not implement `RunListing` fails fast
+at startup with a clear message. Write routes bind optionally to
+`dev.suspendo.core.AdminWriteOps` (implemented by `PostgresJournal`, absent
+on `InMemoryJournal`): when absent, read routes work normally and write
+routes answer `501`.
 
 Responses go through Ktor's standard JSON content negotiation; the plugin
 installs kotlinx-serialization JSON when admin is enabled. If you configure
 your own `ContentNegotiation`, install it **after** `install(Suspendo)` so
 your configuration wins.
 
-Two deliberate scope choices (issue #28):
+Deliberate scope choices:
 
 - **Single-run lookup reuses `runs()`** and filters by workflow id, rather
   than extending the `RunListing` capability with a new member. The smaller
   blast radius wins: no core/contract/backend changes for a lookup admin
   tooling calls, not a hot path.
-- **No write operations.** Retry/kill arrive separately after the lease
-  primitives settle — this surface stays read-only.
+- **Kill semantics (M1-simple, no protocol change).** `Completed` remains the
+  only terminal status in the `Journal` protocol (`StepStatus` is unchanged).
+  `kill` marks non-completed steps `FAILED` with `retryable = false` and
+  releases any expired lease, and `PostgresJournal.claimNext` skips killed
+  rows. Runs holding a live lease are refused with `409 Conflict` rather than
+  silently overridden (an active worker may still finish its in-flight step).
 
 Protect `{basePath}` in production (auth middleware or network policy) —
 the routes expose journal state to anyone who can reach them.
