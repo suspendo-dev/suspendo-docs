@@ -240,14 +240,43 @@ boundary as a captured value rather than a rethrown exception, because kotlinx
 stack-trace recovery clones every exception crossing a coroutine boundary and
 D8 pins the original-exception-identity contract.
 
+**D12 — write-ahead intent journaling for external side effects (proposed,
+issue [#48](https://github.com/suspendo-dev/suspendo/issues/48)).** True
+end-to-end exactly-once external side effects are impossible without remote
+cooperation (no atomic commit spans Postgres and an arbitrary payment or email
+API), and plain `step(...)` (D2/D8/D11) stays at-least-once — `lookup` returns
+`null` for `RUNNING` rows, so crash recovery or a per-step timeout silently
+re-executes the block. D12 proposes an opt-in `AdminWriteOps`-style backend
+capability (`SideEffectJournal`, additive table `suspendo_side_effect_journal`
+transactional with `suspendo_step_journal` where the backend supports it;
+`StepStatus` unchanged) paired with `WorkflowContext.sideEffect(name,
+idempotencyKey, onUnknownOutcome, timeout, retry) { persistedKey -> ... }`.
+The engine atomically commits `INTENT_RECORDED` + the canonical
+`idempotencyKey` *before* running the block and commits `COMPLETED(payload)`
+after; on replay or timeout with an intent but no recorded outcome, the default
+policy **`FAIL_WITH_MANUAL_RESOLUTION`** refuses automatic re-execution, parks
+the run out of `claimNext` to prevent hot-loops, and throws
+`SideEffectOutcomeUnknownException` carrying the persisted key for operator or
+reconciler resolution (`SideEffectResolutionOps`: `resolveCompleted`,
+`resolveFailed`, `allowRetry`). Workflows calling an API that genuinely
+deduplicates by key can opt into **`IDEMPOTENT_RETRY`**, which re-runs with the
+exact persisted key (never minting a fresh key on replay). Calling `sideEffect`
+on a backend without `SideEffectJournal` fails fast with
+`UnsupportedOperationException`. Unknown-outcome timeouts and W3/W4 crashes
+still require external verification or remote deduplication — D12 manages the
+window honestly rather than claiming to eliminate it. Full crash-window
+taxonomy, competitor research (Stripe, Temporal, Restate, DBOS), worked
+credit-card walkthrough, and M-scope live in
+[Exactly-once side effects](side-effects.md).
+
 ## Deferred (deliberately)
 
 - Deterministic replay of arbitrary code (Temporal/Restate-style) — needs
   codegen or a compiler plugin; revisit post-M2 as an optional strict mode.
 - KMP targets (engine logic is platform-free; Postgres driver and timers are
   not) — JVM first.
-- Alternative storage backends, exactly-once *external effects* (vs exactly-once
-  *steps*), multi-tenancy.
+- Alternative storage backends, multi-tenancy (for external side effects, see
+  proposed [D12](#core-bets) and [Exactly-once side effects](side-effects.md)).
 
 ## Open questions
 
