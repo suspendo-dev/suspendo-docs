@@ -49,19 +49,23 @@ database time only — no wall-clock skew between workers can affect recovery.
 `complete` runs one transaction:
 
 1. `INSERT ... ON CONFLICT (workflow_id, step_name) DO UPDATE ... WHERE
-   status = 'RUNNING'` — an absent or RUNNING row transitions to COMPLETED
-   with the payload; an already-COMPLETED (or FAILED) row is left untouched;
+   status <> 'COMPLETED'` — an absent, RUNNING, or FAILED row transitions to
+   COMPLETED with the payload; an already-COMPLETED row is left untouched
+   (a completed record is terminal — a duplicate completion never overwrites
+   the recorded result);
 2. a read-back of the committed row in the same transaction.
 
 So two workers racing on the same step can never record different results:
 the unique index serializes them, the loser's update branch is filtered out,
-and both read back the same recorded payload. A duplicate completion never
-overwrites a recorded outcome — the same guarantee the in-memory journal
-gives with `putIfAbsent`.
+and both read back the same recorded payload. A FAILED record is *not*
+terminal: the next attempt's completion supersedes it (failed steps
+re-execute on replay, design note D2).
 
 `fail` upserts unconditionally: a failure replaces whatever was recorded and
-clears any result payload. `markRunning` counts attempts (1 on insert, +1 per
-replay of a RUNNING step) and never resurrects a journaled outcome.
+clears any result payload. `markRunning` records the attempt now in flight:
+attempt 1 on insert, +1 per replay of a RUNNING step, and a FAILED row
+returns to RUNNING (failure cleared) when its re-execution begins — only a
+COMPLETED row is left untouched.
 
 Payloads are `jsonb`: they must be valid JSON, and Postgres normalizes their
 formatting — content is preserved, byte-exact layout is not.
