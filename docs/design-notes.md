@@ -188,7 +188,7 @@ D8 pins the original-exception-identity contract.
    (`409 Conflict`), and `PostgresJournal.claimNext` skips killed rows. A
    dedicated `CANCELLED` status remains a future protocol-change option if
    preemptive cancellation of live-leased runs is needed. Per-step `timeout`
-   (D9) refines this posture on one axis: the engine's **own** timeout
+   (D11) refines this posture on one axis: the engine's **own** timeout
    cancellation is converted to a journaled `Failed`, while every external
    cancellation of the run — host shutdown, admin kill, an outer `withTimeout`
    — still propagates without journaling.
