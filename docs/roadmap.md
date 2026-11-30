@@ -29,5 +29,5 @@
 ## M3 — reach
 
 - [ ] Strict mode / deterministic replay investigation (codegen or compiler plugin)
-- [ ] SQLite journal for tests and small deployments
+- [x] SQLite journal for tests and small deployments (landed in M2 via issue [#25](https://github.com/suspendo-dev/suspendo/issues/25))
 - [ ] KMP evaluation (native workers)
