@@ -169,20 +169,18 @@ between business/timeout failures (adoptable), operator kills (excluded from
 `claimNext` by the `killed by admin` sentinel), and host restarts mid-step.
 
 *Workflow-level status and known limitation:* because Suspendo's v1 journal is
-step-keyed (`(workflow_id, step_name)`) with no run-header row and external
-cancellation writes nothing, a workflow cancelled before any step is journaled
-leaves zero rows — after restart it is indistinguishable from a workflow that
-was never started (and one cancelled mid-step leaves only a `RUNNING` row,
-indistinguishable from a crash replay). This is a **known, accepted
-limitation** for v1, with the operational consequence that there is **no
-durable audit trail of external cancellations** until a workflow run-header
-table (`suspendo_workflows`, tracked in
-[#60](https://github.com/suspendo-dev/suspendo/issues/60) and D10's v2 scope)
-makes workflow-level `CANCELLED` status representable (and gives preemptive
-cancellation of live-leased runs a place to land if ever needed). Until
-[#60](https://github.com/suspendo-dev/suspendo/issues/60) lands, operators who
-need a durable permanent stop use admin `kill`, and observe shutdown-induced
-cancellations through application logs and `SuspendoDrainResultKey`.
+step-keyed (`(workflow_id, step_name)`) and external cancellation writes
+nothing, a workflow cancelled before any step is journaled leaves zero rows —
+after restart it is indistinguishable from a workflow that was never started
+(and one cancelled mid-step leaves only a `RUNNING` row, indistinguishable
+from a crash replay). The minimal run-header pulled forward in
+[#60](https://github.com/suspendo-dev/suspendo/issues/60) (see D10) records
+workflow-level `RUNNING`/`COMPLETED`/`FAILED`, but `CANCELLED` is **not**
+part of that enum — a durable audit trail of external cancellations, and
+preemptive cancellation of live-leased runs, still have no place to land until
+the full D10 v2 scope adds it. Until then, operators who need a durable
+permanent stop use admin `kill`, and observe shutdown-induced cancellations
+through application logs and `SuspendoDrainResultKey`.
 
 **D10 — workflow versioning via append-only discipline + step-schema hash
 guardrails (proposed, issue [#49](https://github.com/suspendo-dev/suspendo/issues/49)).**
@@ -197,10 +195,18 @@ nullable column on `suspendo_step_journal`, SHA-256 of step name, explicit step
 `version`, and canonical `SerialDescriptor` tree) checked on `COMPLETED` replay
 under a configurable `SchemaMismatchPolicy` (`WARN_AND_CONTINUE` default with
 structured warning + metric; `FAIL_FAST` throwing `StepSchemaMismatchException`
-for strict environments). Automatic migration, bytecode hashing, and
-workflow-level pinned version routing (`suspendo_workflows` table + single-JAR
-version router) are deferred to v2. Full problem taxonomy, competitor research,
-option analysis, worked examples, and minimal M-scope live in
+for strict environments). Automatic migration, bytecode hashing, and the full
+version-router half of Option (c) (`workflow_type`/`workflow_version` columns
++ single-JAR router) are deferred to v2. One piece of Option (c) was **pulled
+forward to M3** (issue [#60](https://github.com/suspendo-dev/suspendo/issues/60)):
+the minimal run-header — a `suspendo_workflows` table (`workflow_id` PK,
+`status` `RUNNING`/`COMPLETED`/`FAILED`, `updated_at` by `now()`) that
+`PostgresWorker` finalizes when a replayed body returns normally — because the
+name-keyed journal without it let a deleted step's orphaned `RUNNING`/`FAILED`
+row be re-claimed forever (`claimNext` → lease expiry → re-claim). `claimNext`
+now skips rows whose header is terminal; the versioning columns and router
+remain v2 scope. Full problem taxonomy, competitor research, option analysis,
+worked examples, and minimal M-scope live in
 [Workflow versioning](workflow-versioning.md).
 
 **D11 — per-step execution timeout is a journaled failure, never an external
