@@ -123,7 +123,13 @@ retry budgets belong to recovery (D5).
    Minimal M1 posture (implemented in the step engine): a
    `CancellationException` escaping a step body propagates **without**
    journaling `Failed` — a cancelled step is unfinished, not failed, so a
-   later replay re-executes it.
+   later replay re-executes it. For admin `kill` (M2), we chose the
+   no-protocol-change posture: `Completed` remains the only terminal status in
+   `StepStatus`; `kill` marks non-completed steps `FAILED` (`retryable = false`,
+   `killed by admin`), clears any expired lease, refuses live-leased runs
+   (`409 Conflict`), and `PostgresJournal.claimNext` skips killed rows. A
+   dedicated `CANCELLED` status remains a future protocol-change option if
+   preemptive cancellation of live-leased runs is needed.
 3. ~~Retry policy surface: per-step `Backoff` vs workflow-level defaults~~ —
    resolved as D8 (per-step `RetryPolicy` / `Backoff`, defaulting to
    `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
