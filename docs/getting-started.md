@@ -91,9 +91,10 @@ What each piece does:
   ([D4](design-notes.md#core-bets)): it journals a timer and **ends the
   invocation** with `WorkflowYieldedException` — nothing is parked, no
   coroutine sleeps. A `TimerPoller` re-invokes the workflow when the timer
-  comes due, and runs orphaned by a dead process are adopted via Postgres
-  leases ([D5](design-notes.md#core-bets)); the wiring lives in the
-  [Postgres journal](postgres-journal.md) page.
+  comes due (the mechanics are on the [step engine](step-engine.md) page),
+  and runs orphaned by a dead process are adopted by a `PostgresWorker` via
+  Postgres leases ([D5](design-notes.md#core-bets)); that worker wiring
+  lives in the [Postgres journal](postgres-journal.md) page.
 
 ## 4. Wire the workers into Ktor
 
@@ -114,10 +115,10 @@ shutdown — the full lifecycle description, the interplay with
 [Ktor plugin](ktor-plugin.md) page.
 
 !!! note "M1 status"
-    The plugin ships the lifecycle machinery and this configuration surface;
-    the worker engine that produces and claims work lands with the engine
-    milestone — until then workers idle politely and the journal only needs
-    to be configured, not polled.
+    The plugin ships the lifecycle machinery, this configuration surface and,
+    opt-in, the read-only admin routes; the worker engine that produces and
+    claims work lands with the engine milestone — until then workers idle
+    politely and the journal only needs to be configured, not polled.
 
 ## 5. Kubernetes: probes and drain
 
