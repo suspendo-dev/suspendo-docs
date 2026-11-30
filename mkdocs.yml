@@ -36,4 +36,5 @@ nav:
   - Landscape: landscape.md
   - Design notes: design-notes.md
   - Testkit: testkit.md
+  - Step engine: step-engine.md
   - Roadmap: roadmap.md
