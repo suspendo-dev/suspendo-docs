@@ -11,7 +11,7 @@ Suspendo.workflow(WorkflowId("order-1"), journal) {
 }
 ```
 
-## Semantics of `step(name, retry = RetryPolicy.none) { block }`
+## Semantics of `step(name, timeout = Duration.INFINITE, retry = RetryPolicy.none) { block }`
 
 Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 (D3):
@@ -22,6 +22,7 @@ Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 | No record | `markRunning`, then run the block; journal `Completed(payload)` |
 | Block throws (attempts left) | Journal `Failed(msg, retryable = true, attempt)`, wait `retry.delayAfter(attempt)`, retry |
 | Block throws (exhausted) | Journal `Failed(msg, retryable = false, attempt)`; propagate original exception (`maxAttempts == 1`) or `StepRetriesExhaustedException` (`maxAttempts > 1`) |
+| Block exceeds `timeout` | Cancel the block, journal `Failed(timeout msg, retryable, attempt)` — same budget as thrown failures (see [D9](design-notes.md#core-bets)) |
 | `Failed` record on replay | Not terminal — the block re-executes; a subsequent `Completed` supersedes `Failed` |
 | Cancelled (`CancellationException`) | Propagates **without** journaling a failure and **without** retrying — the step is unfinished, not failed |
 
@@ -45,6 +46,43 @@ functor to `Suspendo.workflow(workflowId, journal, clock = ..., delay = { ... })
 (for example, advancing `VirtualClock` from `suspendo-test`). Cross-restart
 retry budgets belong to recovery (D5).
 
+## Execution timeout (D9)
+
+By default a step may run forever. Setting `timeout` bounds **each attempt** —
+every retry gets a fresh window:
+
+```kotlin
+step("charge", timeout = 30.seconds, retry = Backoff.exponential()) {
+    paymentGateway.charge(order)
+}
+```
+
+A block that exceeds the window is cancelled (standard coroutine semantics —
+the block stops at its next suspension point) and the timeout is journaled
+exactly like a thrown failure: `StepOutcome.Failed(timeout message,
+retryable, attempt)`, sharing the retry budget and attempt counter with thrown
+failures. The default is `Duration.INFINITE`, so steps that never set a
+`timeout` keep the exact pre-timeout semantics. Zero or negative durations
+fail every attempt immediately.
+
+Two interactions matter:
+
+- **External cancellation always wins.** If the *workflow itself* is cancelled
+  (host shutdown, admin kill, or an outer `withTimeout` wrapping the whole
+  workflow), the cancellation propagates unchanged — nothing is journaled, the
+  step stays unfinished, a later replay re-executes it. Only the engine's own
+  per-step timeout is converted into a journaled failure, and it surfaces as
+  `StepTimedOutException` (`maxAttempts == 1`) or as the last cause of
+  `StepRetriesExhaustedException` (`maxAttempts > 1`) — never as a
+  `CancellationException`, so callers cannot mistake a durable step failure
+  for a shutdown.
+
+- **Timeout does not un-happen anything.** Cancelling the block stops it at
+  its next suspension point, but a side effect it already performed (an HTTP
+  call sent, a row written) *has happened* — and the retry runs on top of it.
+  See the idempotency contract below; a step that sets a `timeout` must be
+  idempotent under partial execution.
+
 ## Idempotency — read before writing step bodies
 
 A crash between the block's side effects and the journal write is
@@ -52,7 +90,9 @@ indistinguishable from a step that was still *running*: **on replay the block
 re-executes with no memory of the interrupted attempt**. Every step body must
 be idempotent — or its external effects must be deduplicated with an
 idempotency key of `workflowId + step name`. This is the workflow author's
-responsibility — the same contract DBOS/Restate give their users.
+responsibility — the same contract DBOS/Restate give their users. The same
+holds, with extra force, for a step that sets a `timeout`: the block is
+cancelled mid-flight, but its partial effects remain (D9).
 
 ## Rules
 
