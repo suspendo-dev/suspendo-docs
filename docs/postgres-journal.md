@@ -61,11 +61,12 @@ and both read back the same recorded payload. A FAILED record is *not*
 terminal: the next attempt's completion supersedes it (failed steps
 re-execute on replay, design note D2).
 
-`fail` upserts unconditionally: a failure replaces whatever was recorded and
-clears any result payload. `markRunning` records the attempt now in flight:
-attempt 1 on insert, +1 per replay of a RUNNING step, and a FAILED row
-returns to RUNNING (failure cleared) when its re-execution begins — only a
-COMPLETED row is left untouched.
+`fail` upserts unconditionally: a failure replaces whatever was recorded,
+stores `error_message`, `retryable`, and `attempt` (which `lookup` reads back
+on `StepOutcome.Failed`), and clears any result payload. `markRunning` records
+the attempt now in flight: attempt 1 on insert, +1 per replay of a RUNNING
+step, and a FAILED row returns to RUNNING (failure cleared) when its
+re-execution begins — only a COMPLETED row is left untouched.
 
 Payloads are `jsonb`: they must be valid JSON, and Postgres normalizes their
 formatting — content is preserved, byte-exact layout is not.
