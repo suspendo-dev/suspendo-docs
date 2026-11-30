@@ -6,6 +6,10 @@
     Until the first release, the library is consumed from your local Maven
     repository: you publish it once from a checkout and add `mavenLocal()`.
     This is the dev bootstrap, not the long-term installation story.
+    The upcoming 0.1.0 release will publish to Maven Central under the
+    `io.github.suspendo-dev` group (GitHub-based namespace verified through
+    the Central Portal); Kotlin packages stay `dev.suspendo.*` — only the
+    published GROUP changes.
 
 ## 1. Publish the library locally
 
@@ -27,9 +31,9 @@ repositories {
 }
 
 dependencies {
-    implementation("dev.suspendo:suspendo-core:0.0.1-SNAPSHOT")
-    implementation("dev.suspendo:suspendo-postgres:0.0.1-SNAPSHOT") // pulls in suspendo-core + the Postgres JDBC driver
-    implementation("dev.suspendo:suspendo-ktor:0.0.1-SNAPSHOT")    // pulls in suspendo-core + ktor-server-core
+    implementation("io.github.suspendo-dev:suspendo-core:0.0.1-SNAPSHOT")
+    implementation("io.github.suspendo-dev:suspendo-postgres:0.0.1-SNAPSHOT") // pulls in suspendo-core + the Postgres JDBC driver
+    implementation("io.github.suspendo-dev:suspendo-ktor:0.0.1-SNAPSHOT")    // pulls in suspendo-core + ktor-server-core
 }
 ```
 

@@ -14,7 +14,7 @@ semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape.
     until the engine claim protocol lands (same as the Ktor plugin today).
     The modules are not published to Maven Central during M2; use
     `./gradlew publishToMavenLocal` for the
-    `dev.suspendo:suspendo-*-0.0.1-SNAPSHOT` artifacts.
+    `io.github.suspendo-dev:suspendo-*-0.0.1-SNAPSHOT` artifacts.
 
 ## Plain Spring (no Boot)
 
@@ -45,7 +45,7 @@ Add the starter dependency — it pulls `suspendo-spring` (and
 
 ```kotlin
 dependencies {
-    implementation("dev.suspendo:suspendo-spring-boot-starter:0.0.1-SNAPSHOT")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.0.1-SNAPSHOT")
 }
 ```
 
