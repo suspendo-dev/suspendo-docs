@@ -38,4 +38,5 @@ nav:
   - Ktor plugin: ktor-plugin.md
   - Testkit: testkit.md
   - Step engine: step-engine.md
+  - Postgres journal: postgres-journal.md
   - Roadmap: roadmap.md
