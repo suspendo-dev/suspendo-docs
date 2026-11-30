@@ -40,5 +40,6 @@ nav:
   - Testkit: testkit.md
   - Step engine: step-engine.md
   - Postgres journal: postgres-journal.md
+  - Run listing: run-listing.md
   - Metrics: metrics.md
   - Roadmap: roadmap.md
