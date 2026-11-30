@@ -26,7 +26,7 @@
   - [x] read-only run listing over HTTP — ktor plugin `admin { }` block (issue #28)
   - [x] retry/kill a workflow — admin write ops over lease primitives (#32)
 - [x] Documentation site + getting-started guide
-- [ ] Benchmark: journal throughput per step
+- [ ] Benchmark: journal throughput per step ([results](benchmarks.md), [#38](https://github.com/suspendo-dev/suspendo/issues/38))
 
 ## M3 — reach
 
