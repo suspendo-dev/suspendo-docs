@@ -51,8 +51,8 @@ What the plugin does with that block:
   still throws `UnsupportedOperationException` from its inherited defaults,
   and enabling `timers { ... }` against such a journal **fails fast at
   startup** with a clear error — the same posture as the admin block's
-  `RunListing` check. Use a capable backend (SQLite journal, or the Postgres
-  bridge below) or remove the block.
+  `RunListing` check. Use a capable backend (the SQLite or Postgres journals)
+  or remove the block.
 - **Lifecycle is the documented order, automatically.** The scan loop starts
   at `ApplicationStarted` (after all modules, before traffic) on a dedicated
   supervised scope; at `ApplicationStopping` the plugin cancels the poller
@@ -200,9 +200,9 @@ the protocol must error loudly, never silently drop a sleep; the plugin's
 capability probe above still relies on it when `timers { }` is enabled with
 a timer-less journal). The
 [examples app](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres)
-carried an interim `PostgresDurableJournal` bridge from that era — scheduled
-for deletion once the example rewires to `PostgresJournal` directly; do not
-copy it into new apps. The SQLite backend also implements the full protocol —
+carried an interim `PostgresDurableJournal` bridge from that era — it has been
+deleted; the example wires `PostgresJournal` directly, and new apps never need
+such a bridge. The SQLite backend also implements the full protocol —
 see [SQLite journal](sqlite-journal.md).
 
 ## Wiring checklist
