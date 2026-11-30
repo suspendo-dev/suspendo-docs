@@ -22,7 +22,7 @@ Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 | No record | `markRunning`, then run the block; journal `Completed(payload)` |
 | Block throws (attempts left) | Journal `Failed(msg, retryable = true, attempt)`, wait `retry.delayAfter(attempt)`, retry |
 | Block throws (exhausted) | Journal `Failed(msg, retryable = false, attempt)`; propagate original exception (`maxAttempts == 1`) or `StepRetriesExhaustedException` (`maxAttempts > 1`) |
-| Block exceeds `timeout` | Cancel the block, journal `Failed(timeout msg, retryable, attempt)` — same budget as thrown failures (see [D9](design-notes.md#core-bets)) |
+| Block exceeds `timeout` | Cancel the block, journal `Failed(timeout msg, retryable, attempt)` — same budget as thrown failures (see [D11](design-notes.md#core-bets)) |
 | `Failed` record on replay | Not terminal — the block re-executes; a subsequent `Completed` supersedes `Failed` |
 | Cancelled (`CancellationException`) | Propagates **without** journaling a failure and **without** retrying — the step is unfinished, not failed |
 
@@ -46,7 +46,7 @@ functor to `Suspendo.workflow(workflowId, journal, clock = ..., delay = { ... })
 (for example, advancing `VirtualClock` from `suspendo-test`). Cross-restart
 retry budgets belong to recovery (D5).
 
-## Execution timeout (D9)
+## Execution timeout (D11)
 
 By default a step may run forever. Setting `timeout` bounds **each attempt** —
 every retry gets a fresh window:
@@ -92,7 +92,7 @@ be idempotent — or its external effects must be deduplicated with an
 idempotency key of `workflowId + step name`. This is the workflow author's
 responsibility — the same contract DBOS/Restate give their users. The same
 holds, with extra force, for a step that sets a `timeout`: the block is
-cancelled mid-flight, but its partial effects remain (D9).
+cancelled mid-flight, but its partial effects remain (D11).
 
 ## Rules
 
