@@ -22,6 +22,8 @@ install(Suspendo) {
   and appends to. Required; installing without one fails at startup.
 - `workers` — number of worker coroutines pulling work.
 - `drainTimeout` — upper bound for the shutdown drain.
+- `admin { ... }` — optional; enables the read-only admin routes
+  (see [Admin routes](#admin-routes-run-listing-over-http)).
 
 !!! note "M1 status"
     The plugin ships the lifecycle machinery and the configuration surface.
@@ -52,6 +54,49 @@ the journal protocol, but wasteful).
 
 An embedded server's wall-clock shutdown is therefore roughly
 `gracePeriod (+ timeout) + drain`.
+
+## Admin routes: run listing over HTTP
+
+Read-only observability routes over the journal's `RunListing` capability
+(issue #28), **disabled by default** — an operator opts in explicitly:
+
+```kotlin
+install(Suspendo) {
+    journal = PostgresJournal(dataSource)
+    admin {
+        basePath = "/admin"   // default
+    }
+}
+```
+
+- `GET {basePath}/runs` — JSON array of run summaries: workflow id,
+  per-status step counts, last activity, lease pair (each field present
+  only where the backend reports it honestly).
+- `GET {basePath}/runs/{workflowId}` — one run summary.
+
+Status codes: `200`, `404` (unknown workflow id), `501` (the journal lacks
+the `RunListing` capability). Enabling admin with a journal that does not
+implement `RunListing` fails fast at startup with a clear message; the `501`
+is the routes' own defensive answer to an absent capability — through the
+plugin it is unreachable, since the startup check rejects that combination
+first.
+
+Responses go through Ktor's standard JSON content negotiation; the plugin
+installs kotlinx-serialization JSON when admin is enabled. If you configure
+your own `ContentNegotiation`, install it **after** `install(Suspendo)` so
+your configuration wins.
+
+Two deliberate scope choices (issue #28):
+
+- **Single-run lookup reuses `runs()`** and filters by workflow id, rather
+  than extending the `RunListing` capability with a new member. The smaller
+  blast radius wins: no core/contract/backend changes for a lookup admin
+  tooling calls, not a hot path.
+- **No write operations.** Retry/kill arrive separately after the lease
+  primitives settle — this surface stays read-only.
+
+Protect `{basePath}` in production (auth middleware or network policy) —
+the routes expose journal state to anyone who can reach them.
 
 ## Observability
 

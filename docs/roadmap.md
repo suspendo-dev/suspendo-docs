@@ -23,6 +23,8 @@
 
 - [ ] Micrometer gauges (active / in-flight / failed workflows)
 - [ ] Admin endpoints: list runs, retry/kill a workflow
+  - [x] read-only run listing over HTTP — ktor plugin `admin { }` block (issue #28)
+  - [ ] retry/kill a workflow (after the lease primitives settle)
 - [ ] Documentation site + getting-started guide
 - [ ] Benchmark: journal throughput per step
 
