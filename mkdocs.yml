@@ -45,4 +45,5 @@ nav:
   - SQLite journal: sqlite-journal.md
   - Run listing: run-listing.md
   - Metrics: metrics.md
+  - Benchmarks: benchmarks.md
   - Roadmap: roadmap.md
