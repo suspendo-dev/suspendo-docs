@@ -136,6 +136,33 @@ version router) are deferred to v2. Full problem taxonomy, competitor research,
 option analysis, worked examples, and minimal M-scope live in
 [Workflow versioning](workflow-versioning.md).
 
+**D11 — per-step execution timeout is a journaled failure, never an external
+cancellation** (issue #46, 2026-12-01). A step opts in per attempt via
+`step(name, timeout = Duration.INFINITE, retry = RetryPolicy.none)`: the
+default is INFINITE (steps that never opt in keep byte-for-byte the pre-timeout
+semantics), and the window is measured **per attempt** — every retry starts a
+fresh `withTimeout` window. A block that exceeds it is cancelled by standard
+coroutine semantics and the timeout is journaled exactly like a thrown failure:
+`StepOutcome.Failed(timeout message, retryable, attempt)`, sharing D8's retry
+budget and attempt counter. As the final failure it surfaces as
+`StepTimedOutException` (single-attempt) or as the last cause of
+`StepRetriesExhaustedException` (multi-attempt) — deliberately **not** as a
+`CancellationException`, so a caller catching cancellations to mean "the host
+shut me down" cannot mistake a durable step failure for a shutdown. The two
+meanings are told apart structurally: a `TimeoutCancellationException` is
+treated as our timeout only while the workflow coroutine is still active, so an
+external cancellation — host shutdown, admin kill, or an outer `withTimeout`
+cancelling the whole workflow, which also arrives as a
+`TimeoutCancellationException` — always propagates without journaling
+`Failed`. Timeout does **not** un-happen anything: cancellation is cooperative
+and stops the block at its next suspension point, but a side effect already
+performed has happened, and the retry (or a later replay) runs on top of it —
+the D2 idempotency contract applies with extra force to any step that sets a
+`timeout`. Implementation note: the block's failure crosses the `withTimeout`
+boundary as a captured value rather than a rethrown exception, because kotlinx
+stack-trace recovery clones every exception crossing a coroutine boundary and
+D8 pins the original-exception-identity contract.
+
 ## Deferred (deliberately)
 
 - Deterministic replay of arbitrary code (Temporal/Restate-style) — needs
@@ -160,7 +187,11 @@ option analysis, worked examples, and minimal M-scope live in
    `killed by admin`), clears any expired lease, refuses live-leased runs
    (`409 Conflict`), and `PostgresJournal.claimNext` skips killed rows. A
    dedicated `CANCELLED` status remains a future protocol-change option if
-   preemptive cancellation of live-leased runs is needed.
+   preemptive cancellation of live-leased runs is needed. Per-step `timeout`
+   (D9) refines this posture on one axis: the engine's **own** timeout
+   cancellation is converted to a journaled `Failed`, while every external
+   cancellation of the run — host shutdown, admin kill, an outer `withTimeout`
+   — still propagates without journaling.
 3. ~~Retry policy surface: per-step `Backoff` vs workflow-level defaults~~ —
    resolved as D8 (per-step `RetryPolicy` / `Backoff`, defaulting to
    `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
