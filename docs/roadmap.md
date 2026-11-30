@@ -17,7 +17,7 @@
 - [x] Durable sleep (`delayUntil`) with timer poller (D4)
 - [x] Ktor plugin: start/stop workers, drain-aware shutdown (D6)
 - [x] Testkit: virtual time, crash injection (kill a worker mid-workflow in tests)
-- [ ] Example app: order workflow with a real Postgres (docker-compose) — *in progress in [suspendo-dev/examples#1](https://github.com/suspendo-dev/examples/issues/1)*
+- [x] Example app: order workflow with a real Postgres (docker-compose) — [examples/ktor-postgres](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres)
 
 ## M2 — operability
 
