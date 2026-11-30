@@ -40,15 +40,37 @@ keeps adoption scans narrow (`COMPLETED` rows are terminal and never leased).
 `error_message` and `retryable` extend the M1 draft schema: failure messages
 are not JSON, so a failure's detail lives in its own columns instead of the
 jsonb payload. `leased_by` and `lease_until` extend V1 in place (pre-release
-M1, no shipped schema to migrate from).
+M1, no shipped schema to migrate from), and the same DDL carries the timer
+journal (issue #34, pre-release) — a second table, extended into the same
+`V1__create_step_journal.sql` in place:
+
+| Column | Type | Notes |
+|---|---|---|
+| `workflow_id` | text NOT NULL | key part |
+| `timer_name` | text NOT NULL | key part |
+| `due_at` | timestamptz NOT NULL | the deadline the engine scheduled |
+| `status` | text NOT NULL | `SCHEDULED` / `FIRED` |
+
+`PRIMARY KEY (workflow_id, timer_name)` is the uniqueness guarantee behind
+`scheduleTimer`'s replace-on-ref and `markTimerFired`'s transactional
+consume. A partial index `suspendo_timer_journal_due` on
+`(due_at ASC, workflow_id ASC, timer_name ASC) WHERE status = 'SCHEDULED'`
+mirrors the lease index pattern: `pollDueTimers` is one narrow indexed read
+in delivery order, and `FIRED` rows (the steady-state majority) never enter
+the index.
 
 ## Clock contract
 
-The journal never touches the application clock: every `updated_at` and
-`lease_until` is written by Postgres via `now()`. Lease adoption and durable
-timers ([D5](design-notes.md#core-bets), [D4](design-notes.md#core-bets))
-compare database time only — no wall-clock skew between workers can affect
-recovery.
+Lease times are owned strictly by the database: every `updated_at` and
+`lease_until` is written by Postgres via `now()` and compared against `now()`
+only — the application never passes those timestamps, so no wall-clock skew
+between workers can affect recovery
+([D5](design-notes.md#core-bets)). Timer rows carry the due instant the
+engine scheduled (the `TimerRecord` the protocol hands over), and their
+**delivery** is additionally gated by Postgres `now()`: a timer is delivered
+only when its deadline has passed by both the scan's `now` and the database
+clock, so a host ahead of the database can never fire a timer early and a
+host behind only fires late ([D4](design-notes.md#core-bets)).
 
 ## Completion semantics
 
@@ -73,6 +95,26 @@ on `StepOutcome.Failed`), and clears any result payload. `markRunning` records
 the attempt now in flight: attempt 1 on insert, +1 per replay of a RUNNING
 step, and a FAILED row returns to RUNNING (failure cleared) when its
 re-execution begins — only a COMPLETED row is left untouched.
+
+## Durable timers
+
+`PostgresJournal` implements the full timer protocol ([D4](design-notes.md#core-bets))
+— `delayUntil` works against the bare journal, no storage adapter needed:
+
+- `scheduleTimer` upserts the record as given (`ON CONFLICT
+  (workflow_id, timer_name) DO UPDATE`), transactional, unique per timer ref;
+- `pollDueTimers` is one indexed read of every `SCHEDULED` timer whose
+  deadline has passed by the scan's `now` **and** by Postgres `now()`, in
+  due-time, workflow-id, name order — and it never mutates;
+- `markTimerFired` flips `SCHEDULED` to `FIRED` in one transactional update —
+  idempotent, an unknown ref is a no-op;
+- `lookupTimer` reads the record back as stored.
+
+Delivery is **at-least-once**: a due record stays `SCHEDULED` until its
+resumed run consumes it, so a crash between wake-up and consumption
+re-delivers. Timers that came due while the host was down are delivered on
+the first scan after restart. Wire the wake-up side with
+[TimerPoller](timer-poller-wiring.md).
 
 Payloads are `jsonb`: they must be valid JSON, and Postgres normalizes their
 formatting — content is preserved, byte-exact layout is not.
@@ -110,4 +152,6 @@ The module's integration tests run against a real Postgres 18 via
 Testcontainers (a Docker daemon is required; without one the tests are
 skipped and the build stays green). Protocol contract, row semantics,
 multi-worker completion races, crash recovery, `SKIP LOCKED` claim
-concurrency, and lease renewal heartbeats are covered there.
+concurrency, lease renewal heartbeats, and the timer protocol (contract
+cases, database-clock delivery gate, due-time boundary, restart recovery)
+are covered there.

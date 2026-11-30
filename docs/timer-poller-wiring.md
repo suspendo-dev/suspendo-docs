@@ -99,43 +99,21 @@ of growing. The
 wires a simpler variant (one scope for the poller and the runs, cancelled in a
 single handler *after* the drain); the guarantees are the same either way.
 
-## Postgres today: native timers are not there yet
+## Postgres: native timers
 
-Honest status: `PostgresJournal` implements the step protocol (D3) but **not**
-`TimerJournal` yet — a `delayUntil` call against a bare `PostgresJournal`
-fails fast at the call site with `UnsupportedOperationException`. Those
-fail-fast defaults are deliberate ([D4](design-notes.md#core-bets)): a backend
-missing half the protocol must error loudly, never silently drop a sleep. (The
-SQLite backend implements the full protocol — see
-[SQLite journal](sqlite-journal.md).)
-
-The interim pattern is the one the
+`PostgresJournal` implements the full protocol — steps (D3) **and** durable
+timers (D4, [issue #34](https://github.com/suspendo-dev/suspendo/issues/34)).
+A `delayUntil` call works against the bare journal and a `TimerPoller` wired
+to it delivers on the database's say-so: the scan reads every `SCHEDULED`
+timer whose deadline has passed by the scan's `now` **and** by Postgres
+`now()`, backed by a partial index on `due_at WHERE status = 'SCHEDULED'` —
+see the [Postgres journal page](postgres-journal.md#durable-timers). (The
 [examples/ktor-postgres](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres)
-app ships: a small storage adapter implementing the four timer operations over
-the same database
-([PostgresDurableJournal.kt](https://github.com/suspendo-dev/examples/blob/main/ktor-postgres/src/main/kotlin/dev/suspendo/examples/ktorpostgres/PostgresDurableJournal.kt)):
-
-```kotlin
-class PostgresDurableJournal(
-    dataSource: DataSource,
-    workerId: WorkerId = WorkerId.random(),
-    leaseDuration: Duration = LeasePolicy.DEFAULT_LEASE_DURATION,
-) : Journal by PostgresJournal(dataSource, workerId, leaseDuration) {
-    // The step protocol is delegated unchanged; only the four TimerJournal
-    // operations are implemented here — plain SQL over a suspendo_timers
-    // table created alongside the step journal (the example's db/init.sql).
-}
-```
-
-- Engine and poller semantics are untouched: the bridge is a plain storage
-  adapter for the public `TimerJournal` interface — `pollDueTimers` never
-  mutates, the resumed run consumes via `markTimerFired`, and delivery stays
-  at-least-once.
-- It is designed to be deleted: the native Postgres timer implementation is
-  tracked as follow-up work in `suspendo-postgres` (per
-  [D4](design-notes.md#core-bets), "Postgres timer ops follow the
-  step-journal work"), and when it lands the app wires `PostgresJournal`
-  directly.
+app still carries an interim `PostgresDurableJournal` storage adapter from
+before the native implementation; it is scheduled for deletion once the
+example rewires to `PostgresJournal` directly — do not copy it into new
+apps. The SQLite backend also implements the full protocol — see
+[SQLite journal](sqlite-journal.md).)
 
 ## Wiring checklist
 
@@ -151,10 +129,12 @@ class PostgresDurableJournal(
 - **Clock injection.** `dueAt` is computed from the injected clock at schedule
   time and every scan compares against that clock's `now` — hosts that
   disagree on time disagree on when timers are due (a host ahead fires early,
-  one behind fires late). Never let each host read its own wall time
-  uncoordinated: run NTP-synced hosts and pass `Clock.system`, or inject a
-  DB-backed `Clock` (one `SELECT now()` per scan) for the strict option. This
-  is the same invariant lease recovery already enforces —
+  one behind fires late). On Postgres the dangerous side is closed: delivery
+  is additionally gated by Postgres `now()`, so a host ahead of the database
+  can never fire a timer early — the worst skew does is fire late. Keep hosts
+  NTP-synced and pass `Clock.system` regardless; on backends without a
+  database clock (SQLite) inject a DB-backed or shared `Clock` if cross-host
+  skew matters. This is the same invariant lease recovery enforces —
   [D5](design-notes.md#core-bets): lease deadlines are owned by Postgres
   `now()`, workers never compare application wall clocks — and the
   [Postgres module's clock contract](postgres-journal.md#clock-contract):

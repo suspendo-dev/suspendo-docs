@@ -45,8 +45,16 @@ consumption re-delivers, and scans fire late by up to one interval — both
 harmless, because passing the sleep is idempotent and time-based. The timer
 operations live in a `TimerJournal` interface that `Journal` extends, with
 fail-fast defaults (`UnsupportedOperationException`) so a backend without
-timers errors at the call site instead of silently dropping sleeps
-(Postgres timer ops follow the step-journal work).
+timers errors at the call site instead of silently dropping sleeps.
+PostgresJournal implements the protocol natively (issue #34, 2026-11-30):
+timer rows live in a `suspendo_timer_journal` table extended into the V1 DDL
+in place (pre-release), backed by a partial index `suspendo_timer_journal_due`
+on `(due_at, workflow_id, timer_name) WHERE status = 'SCHEDULED'` so a scan is
+one indexed read; `pollDueTimers` orders by due time, workflow id and name and
+never mutates. The D5 database-clock invariant covers delivery: a timer is
+delivered only when its deadline has passed by **both** the scan's `now` and
+Postgres `now()` — a host clock ahead of the database can never fire a timer
+early, one behind only fires late.
 
 **D5 — recovery by lease** (final shape: issue #6, 2026-11-30). Any worker
 can adopt workflows orphaned by a dead process with no coordinator process:
