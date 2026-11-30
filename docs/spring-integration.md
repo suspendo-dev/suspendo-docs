@@ -8,14 +8,15 @@ context refresh and drain cleanly on context close — the same drain-aware
 semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape.
 
 !!! note "Preview status"
-    Slice 1 of the Spring integration. Plain `spring-context` only — no
-    Spring Boot autoconfiguration yet, and workers idle politely until the
-    engine claim protocol lands (same as the Ktor plugin today). The module
-    is not published to Maven Central during M2; use
-    `./gradlew publishToMavenLocal` for the `dev.suspendo:suspendo-spring`
-    artifact.
+    Slices 1–2 of the Spring integration: plain Spring wiring
+    (`suspendo-spring`) plus a Spring Boot autoconfiguration
+    (`suspendo-spring-boot-starter`, Boot 3.x). Workers still idle politely
+    until the engine claim protocol lands (same as the Ktor plugin today).
+    The modules are not published to Maven Central during M2; use
+    `./gradlew publishToMavenLocal` for the
+    `dev.suspendo:suspendo-*-0.0.1-SNAPSHOT` artifacts.
 
-## Install
+## Plain Spring (no Boot)
 
 ```kotlin
 // your application configuration — no Spring Boot required
@@ -37,6 +38,43 @@ val context = AnnotationConfigApplicationContext(AppConfig::class.java, Suspendo
 - `SuspendoSpringConfig` — provided by the module; registers the
   `SuspendoLifecycle` bean.
 
+## Spring Boot
+
+Add the starter dependency — it pulls `suspendo-spring` (and
+`suspendo-core`) transitively:
+
+```kotlin
+dependencies {
+    implementation("dev.suspendo:suspendo-spring-boot-starter:0.0.1-SNAPSHOT")
+}
+```
+
+The autoconfiguration is registered via Boot 3's
+`AutoConfiguration.imports` mechanism and activates **only when the
+application defines a `Journal` bean** — absence of one means "this
+application does not use suspendo", so the condition backs off silently
+(no fail-fast). With a `Journal` bean present, it installs the
+`SuspendoLifecycle` `SmartLifecycle` and a `SuspendoSettings` bound from
+properties — no explicit settings bean needed:
+
+```kotlin
+@Configuration(proxyBeanMethods = false)
+class AppConfig {
+    @Bean fun journal() = PostgresJournal(dataSource)
+}
+```
+
+```yaml
+suspendo:
+  workers: 4
+  drain-timeout-millis: 30000
+```
+
+Both properties have defaults (`workers: 4`, `drain-timeout-millis: 30000`)
+and ship configuration metadata, so IDE autocomplete works. Explicit
+`SuspendoSettings` or `SuspendoLifecycle` beans (e.g. the plain-Spring wiring
+above) always win over the autoconfigured ones.
+
 ## Settings and properties
 
 `SuspendoSettings` is a plain bean. When Spring instantiates it (component
@@ -48,8 +86,9 @@ scan or `registerBean(SuspendoSettings::class.java)` without a supplier), its
 | `suspendo.workers` | `4` | worker coroutines pulling work |
 | `suspendo.drain-timeout-millis` | `30000` | shutdown drain bound, ms |
 
-Spring Boot `@ConfigurationProperties("suspendo")` binding (duration styles
-included) arrives with the Boot autoconfiguration slice.
+Under Spring Boot the starter's `@ConfigurationProperties("suspendo")`
+(`SuspendoProperties`) binds the same properties (relaxed binding, plain
+millisecond values) without any settings bean.
 
 ## Shutdown: what happens, in order
 
@@ -71,6 +110,4 @@ mid-way aborts in-flight steps at the point they reached.
 
 ## What comes later
 
-Slice 2+: Spring Boot autoconfiguration
-(`suspendo-spring-boot-starter`), `@ConfigurationProperties("suspendo")`
-binding, and the real engine claim protocol wired into the workers.
+Slice 3+: the real engine claim protocol wired into the workers.
