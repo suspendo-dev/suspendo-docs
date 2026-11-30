@@ -15,10 +15,92 @@ between wake-up and consumption re-delivers, and scans fire late by up to one
 [step engine](step-engine.md) page; this page is about running the poller
 alongside a real application.
 
-## Production wiring (Ktor)
+There are two ways to run the poller: the
+[Ktor plugin](ktor-plugin.md) owns the wiring for you (`timers { ... }` — the
+preferred form, below), or you wire a standalone `TimerPoller` yourself (the
+[manual alternative](#manual-alternative-standalone-timerpoller)).
 
-The library ships the poller; the host wires it. The production shape,
-abridged from the
+## Plugin-owned wiring (Ktor plugin)
+
+Installing the [Suspendo plugin](ktor-plugin.md) is enough for workers; adding
+the opt-in `timers { ... }` block also gives you the poller — no manual
+subscription, no app-owned scope:
+
+```kotlin
+install(Suspendo) {
+    journal = journal                      // must implement the timer operations
+    workers = 4
+    drainTimeout = 10.seconds
+    timers {
+        scanInterval = 5.seconds           // worst-case lateness, see checklist
+        resume = { timer ->
+            // re-invoke the workflow the timer belongs to — the host owns the
+            // workflow bodies, so resumption stays a callback
+            launch { runner.run(timer.ref.workflowId.value) }
+        }
+    }
+}
+```
+
+What the plugin does with that block:
+
+- **Capability check at startup.** Every `Journal` implements
+  `TimerJournal` statically (it is part of the `Journal` interface), so the
+  plugin probes the journal at install time with a read-only `lookupTimer` of
+  a synthetic ref: a backend that has not implemented the timer operations
+  still throws `UnsupportedOperationException` from its inherited defaults,
+  and enabling `timers { ... }` against such a journal **fails fast at
+  startup** with a clear error — the same posture as the admin block's
+  `RunListing` check. Use a capable backend (SQLite journal, or the Postgres
+  bridge below) or remove the block.
+- **Lifecycle is the documented order, automatically.** The scan loop starts
+  at `ApplicationStarted` (after all modules, before traffic) on a dedicated
+  supervised scope; at `ApplicationStopping` the plugin cancels the poller
+  *first* — before its worker drain — and cancels the scope at
+  `ApplicationStopped`, after the drain (see the shutdown story below). The
+  poller's `Job` is exposed at `application.attributes[SuspendoTimerPollerJobKey]`
+  for diagnostics.
+- **A failing run cannot kill the loop.** Each due timer is delivered to
+  `resume` as its own coroutine on the plugin's scope: a run that throws is
+  logged (`Suspendo timer resumption failed`) and isolated — the scan loop
+  keeps scanning, exactly like launching on an app-owned scope in the manual
+  wiring.
+- **Block absent → no poller.** Without `timers { ... }` the plugin starts no
+  scan loop — applications without durable sleeps pay nothing.
+
+The poller itself stays the core `TimerPoller` with `Clock.system`; the plugin
+only owns its lifecycle and delivery.
+
+## Shutdown: the poller and the drain-aware plugin
+
+Ktor runs `ApplicationStopping` handlers in subscription order. The
+plugin-owned wiring subscribes its handlers so the safe order is automatic:
+
+1. **The poller stops pulling first** — the plugin's handler cancels the scan
+   loop, so no new runs are started during the drain. It cancels the *job*,
+   not the scope: runs the poller already resumed keep going.
+2. **Workers drain** — the plugin's drain handler stops workers pulling new
+   work and waits for in-flight steps up to `drainTimeout`.
+3. **The scope cancels last** — at `ApplicationStopped` (after the drain),
+   anything still in flight is cancelled. Safe by the journal protocol: a
+   cancelled step is unfinished, not failed, so its lease expires and a
+   restart re-adopts the run ([D5](design-notes.md#core-bets)).
+
+With the [manual alternative](#manual-alternative-standalone-timerpoller) you
+produce the same order yourself: *subscription order on
+`ApplicationStopping` is the shutdown story* — subscribe the poller cancel,
+then `install(Suspendo)` (its drain handler sits wherever the install is),
+then the scope cancel.
+
+The reverse order is safe too — a timer that never gets delivered during
+shutdown stays `SCHEDULED` and the first scan after restart delivers it — but
+stopping the poller before the drain keeps the in-flight set shrinking instead
+of growing.
+
+## Manual alternative (standalone `TimerPoller`)
+
+Outside the Ktor plugin — another framework, or finer control — wire the
+poller by hand. The production shape, abridged from the
 [examples/ktor-postgres](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres)
 app:
 
@@ -64,11 +146,13 @@ Details that matter:
   `ApplicationStarting` fires *before* module loading in Ktor, so a handler
   installed inside a module never sees it. `ApplicationStarted` fires after
   all modules have installed and before the engine accepts traffic — the same
-  event the [Ktor plugin](ktor-plugin.md) uses to start its workers.
+  event the [Ktor plugin](ktor-plugin.md) uses to start its workers (and its
+  poller).
 - **The `resume` callback launches on a scope.** `TimerPoller` documents that
   a failing `resume` propagates and stops the loop (restart/backoff policy is
   worker lifecycle territory, [D6](design-notes.md#core-bets)) — so launch
-  each resumption and keep the scan loop alive.
+  each resumption and keep the scan loop alive. The plugin-owned wiring does
+  this for you.
 - **Clock and interval are constructor arguments.** Production passes
   `Clock.system` and a real interval; tests pass a virtual clock (such as
   `VirtualClock` from `suspendo-test`) and drive `pollOnce()` directly or run
@@ -107,22 +191,28 @@ A `delayUntil` call works against the bare journal and a `TimerPoller` wired
 to it delivers on the database's say-so: the scan reads every `SCHEDULED`
 timer whose deadline has passed by the scan's `now` **and** by Postgres
 `now()`, backed by a partial index on `due_at WHERE status = 'SCHEDULED'` —
-see the [Postgres journal page](postgres-journal.md#durable-timers). (The
-[examples/ktor-postgres](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres)
-app still carries an interim `PostgresDurableJournal` storage adapter from
-before the native implementation; it is scheduled for deletion once the
-example rewires to `PostgresJournal` directly — do not copy it into new
-apps. The SQLite backend also implements the full protocol — see
-[SQLite journal](sqlite-journal.md).)
+see the [Postgres journal page](postgres-journal.md#durable-timers).
+
+Before the native implementation, a bare `PostgresJournal` failed fast on
+`delayUntil` with `UnsupportedOperationException` (deliberate
+[D4](design-notes.md#core-bets) fail-fast defaults — a backend missing half
+the protocol must error loudly, never silently drop a sleep; the plugin's
+capability probe above still relies on it when `timers { }` is enabled with
+a timer-less journal). The
+[examples app](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres)
+carried an interim `PostgresDurableJournal` bridge from that era — scheduled
+for deletion once the example rewires to `PostgresJournal` directly; do not
+copy it into new apps. The SQLite backend also implements the full protocol —
+see [SQLite journal](sqlite-journal.md).
 
 ## Wiring checklist
 
 - **Interval sizing.** A timer fires within `[dueAt, dueAt + scanInterval]` —
   the scan interval is the worst-case lateness, so size it to the latency
   budget you actually need (`1s` for second-scale wake-ups, `60s` when minutes
-  are fine). The cost is one `pollDueTimers` query per scan per host; at
-  scale, back it with a partial index (the example's `suspendo_timers` table
-  ships without one:
+  are fine; the plugin default is `5s`). The cost is one `pollDueTimers`
+  query per scan per host; at scale, back it with a partial index (the
+  example's `suspendo_timers` table ships without one:
   `CREATE INDEX ... ON suspendo_timers (due_at) WHERE status = 'SCHEDULED'`).
   Restarting is cheap: `start` scans immediately, so everything that came due
   while the host was down is delivered on the first scan.
@@ -138,15 +228,18 @@ apps. The SQLite backend also implements the full protocol — see
   [D5](design-notes.md#core-bets): lease deadlines are owned by Postgres
   `now()`, workers never compare application wall clocks — and the
   [Postgres module's clock contract](postgres-journal.md#clock-contract):
-  one authoritative time source, no cross-host skew.
+  one authoritative time source, no cross-host skew. (The plugin-owned wiring
+  uses `Clock.system`; hosts must be NTP-synced.)
 - **Ops: a poller that is down means late, not lost.** Records stay
   `SCHEDULED` until consumed; nothing expires out of the journal. When any
   host's poller comes back, the next scan delivers everything due and the
   resumed runs replay with completed steps skipped. Two consequences: it is
   safe to run the poller on a subset of hosts only (coverage, not
   correctness, decides where it runs), and its failure mode is *silent
-  lateness* — make scan liveness observable from the host (the examples app
-  logs the poller's start and every delivery; the poller itself is silent).
+  lateness* — make scan liveness observable from the host. The plugin-owned
+  wiring logs every failed resumption and exposes the poller's `Job` at
+  `application.attributes[SuspendoTimerPollerJobKey]`; the scan itself is
+  silent.
 - **Multi-host.** Scans never claim, so several hosts polling the same
   journal can wake the same run concurrently; safety is the journal's job
   (unique step completion, idempotent step bodies —
