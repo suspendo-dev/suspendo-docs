@@ -90,6 +90,37 @@ Under Spring Boot the starter's `@ConfigurationProperties("suspendo")`
 (`SuspendoProperties`) binds the same properties (relaxed binding, plain
 millisecond values) without any settings bean.
 
+## Health
+
+Suspendo ships a health check ([#50](https://github.com/suspendo-dev/suspendo/issues/50)):
+**UP** when the workers are running *and* the journal answers a lightweight
+read; **DOWN** with details (`workers: stopped`, `journal: unreachable: …`)
+otherwise.
+
+The check lives in `SuspendoHealth` (`suspendo-spring`, no Boot dependency).
+Its liveness read reuses the journals' existing `StepStatusCounts` capability
+(the [metrics](metrics.md) one) instead of a new protocol method — every
+shipped journal implements it, and the answer doubles as a detail:
+`stepCounts` shows the journal's step rows per status.
+
+Under Spring Boot the starter additionally registers a
+`SuspendoHealthIndicator` bean, served by the actuator health endpoint
+(`/actuator/health`) — actuator must be on the classpath
+(`spring-boot-starter-actuator`); without it the indicator bean backs off and
+the starter does not force the jar:
+
+```kotlin
+dependencies {
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.2.0-SNAPSHOT")
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
+}
+```
+
+Plain Spring users adapt the state themselves — call `suspendoHealth.check()`
+on your own cadence (endpoint, scheduler) and serialize
+`SuspendoHealth.State` (`up: Boolean`, `details: Map<String, String>`) as you
+like.
+
 ## Shutdown: what happens, in order
 
 `SuspendoLifecycle` is a `SmartLifecycle` with
