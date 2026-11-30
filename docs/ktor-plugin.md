@@ -24,6 +24,9 @@ install(Suspendo) {
 - `drainTimeout` — upper bound for the shutdown drain.
 - `admin { ... }` — optional; enables the read-only admin routes
   (see [Admin routes](#admin-routes-run-listing-over-http)).
+- `timers { ... }` — optional; runs the durable-sleep poller with the
+  application, cancelled before the shutdown drain
+  (see [Timer poller wiring](timer-poller-wiring.md)).
 
 !!! note "M1 status"
     The plugin ships the lifecycle machinery and the configuration surface.
@@ -41,7 +44,9 @@ When the server stops (`server.stop(gracePeriod, timeout)`), the sequence is:
    plugin runs the worker drain inside that handler: stop pulling new work →
    wait for in-flight steps up to `drainTimeout` → release workers. The
    handler blocks the stopping thread, so `stop(...)` does not return while
-   workers are alive.
+   workers are alive. With the `timers { ... }` block enabled, the plugin
+   cancels the timer poller *before* this drain, so no new runs are resumed
+   while workers finish.
 3. **Backstop** — on `ApplicationStopped` the plugin closes the worker host
    again, so no worker coroutine can outlive the application.
 
@@ -129,6 +134,8 @@ val drain: DrainResult? = application.attributes.getOrNull(SuspendoDrainResultKe
 //                       draining began
 // DrainResult.TimedOut — the drainTimeout elapsed with work still in flight;
 //                        remaining workers were cancelled
+// with timers { ... } enabled:
+val poller: Job? = application.attributes.getOrNull(SuspendoTimerPollerJobKey)
 ```
 
 ## WorkerHost
