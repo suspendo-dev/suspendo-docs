@@ -401,7 +401,7 @@ handle both `v1` and `v2` payloads explicitly.
 | Rename step | Rule only | Not detected | **Prevented** | Not addressed |
 | Payload shape change | Rule only | **Detected before decode** | **Prevented** | **Handled cleanly in code** |
 | Logic change, same signature | Rule only | **Detected if `version` bumped** | **Prevented** | Not addressed |
-| Delete step (incl. claim loop) | Rule only | Not detected | **Prevented** (with run-header table) | Not addressed |
+| Delete step (incl. claim loop) | Rule only | Not detected | **Prevented** (minimal run-header table landed, issue [#60](https://github.com/suspendo-dev/suspendo/issues/60)) | Not addressed |
 | Mid-run step insert | Rule only | Not detected | **Prevented** | Not addressed |
 | User ceremony | Lowest | Low | Medium (in-JAR) / High (blue-green) | Medium (per evolving DTO) |
 | Implementation size | 0 LOC | Small (~250 LOC) | Medium-high (new table + queries) | 0 LOC |
@@ -466,21 +466,28 @@ minutes or hours and rarely undergo structural rewrites.
 When users run workflows lasting days or weeks that need arbitrary renames,
 deletions, and mid-run insertions without draining:
 
-1. **Add a `suspendo_workflows` metadata table and a single-JAR version router
-   (Option (c), in-JAR first).** Record `(workflow_id, workflow_type,
-   workflow_version, status)` once when a run starts, and provide a typed
-   `Suspendo.versionedWorkflow(...)` DSL (`version("v1") { ... }; version("v2")
-   { ... }`). This solves all five taxonomy failures **without** requiring
-   parallel Kubernetes Deployments, lets `RunListing` report active counts per
-   version so teams know exactly when `v1` is safe to delete, and cleanly
-   eliminates the deleted-step infinite-claim hazard (because workflow-level
-   `status = 'COMPLETED'` stops `claimNext` once the workflow finishes).
-   Optional worker-level `supportedVersions` filtering for blue-green
-   deployments then becomes a small SQL predicate on top of the same table.
+1. **Extend the `suspendo_workflows` run-header into a version router
+   (Option (c), in-JAR first).** The minimal run-header already exists — it
+   was pulled forward to M3 in issue
+   [#60](https://github.com/suspendo-dev/suspendo/issues/60): a
+   `(workflow_id, status, updated_at)` table that `markRunning` keeps
+   `RUNNING`, `PostgresWorker` finalizes `COMPLETED` when a replayed body
+   returns normally, admin `kill`/`retry` finalize/reopen, and
+   `claimNext` skips rows of terminal-header runs — which is exactly what
+   eliminated the deleted-step infinite-claim hazard ahead of full v2.
+   v2 adds `(workflow_type, workflow_version)` columns recorded once when a
+   run starts, and a typed `Suspendo.versionedWorkflow(...)` DSL
+   (`version("v1") { ... }; version("v2") { ... }`). This solves all five
+   taxonomy failures **without** requiring parallel Kubernetes Deployments,
+   lets `RunListing` report active counts per version so teams know exactly
+   when `v1` is safe to delete. Optional worker-level `supportedVersions`
+   filtering for blue-green deployments then becomes a small SQL predicate on
+   top of the same table.
 2. **Add completion-time orphan diagnostics.** When a workflow body finishes,
    optionally compare the set of `declaredStepNames` visited against the
-   journal rows for `workflowId` and warn on unvisited `COMPLETED` rows
-   (surfacing accidental renames or deletes in logs and metrics).
+   journal rows for `workflowId` and warn on unvisited rows (surfacing
+   accidental renames or deletes in logs and metrics) — the header already
+   stops the re-claim loop; this surfaces the drift itself.
 3. **Avoid positional `patched()` unless clearly needed.** Positional patching
    depends on a sequence cursor (`function_id`) that Suspendo deliberately does
    not maintain; a single-JAR version router fits Suspendo's name-keyed model
@@ -700,12 +707,18 @@ hashes `(stepName, version, canonicalSerialDescriptor(serializer.descriptor))`.
 
 ### Explicitly deferred (not in v1)
 
-- **Workflow-level `suspendo_workflows` table and pinned version routing**
-  (Option (c) — v2, once multi-week workflows justify a run-header table).
+- **Pinned version routing on the `suspendo_workflows` run-header**
+  (Option (c)'s remaining half — `workflow_type`/`workflow_version` columns +
+  `versionedWorkflow` DSL — v2, once multi-week workflows justify it). The
+  minimal run-header itself was pulled forward to M3 (issue
+  [#60](https://github.com/suspendo-dev/suspendo/issues/60)): workflow-level
+  status that stops `claimNext` once a workflow finishes.
 - **Automatic payload migration / upcasters** (users handle breaking DTO
   transitions explicitly via Option (d) sealed unions or optional fields).
-- **Orphaned-step detection / workflow-completion status tracking** (v2, paired
-  with `suspendo_workflows` to also eliminate the deleted-step re-claim hazard).
+- **Orphaned-step detection / diagnostics** (v2, paired with the run-header:
+  the deleted-step re-claim hazard is already eliminated by the header;
+  what remains is *surfacing* the drift — warning on rows a finished replay
+  never visited).
 - **Positional replay, `patched()` markers, or compiler-plugin determinism
   checks** (deferred beyond M3 per [Design notes](design-notes.md#deferred-deliberately)).
 - **JVM bytecode or lambda hashing** (rejected; proven unreliable by DBOS Java's

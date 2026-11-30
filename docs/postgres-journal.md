@@ -51,6 +51,16 @@ journal (issue #34, pre-release) — a second table, extended into the same
 | `due_at` | timestamptz NOT NULL | the deadline the engine scheduled |
 | `status` | text NOT NULL | `SCHEDULED` / `FIRED` |
 
+The same DDL also carries the workflow run-header table (issue #60, pulling
+the minimal [D10](workflow-versioning.md) run-header forward, pre-release) —
+a third table, `suspendo_workflows`:
+
+| Column | Type | Notes |
+|---|---|---|
+| `workflow_id` | text NOT NULL | primary key — one row per workflow run |
+| `status` | text NOT NULL | `RUNNING` / `COMPLETED` / `FAILED` |
+| `updated_at` | timestamptz NOT NULL | written by `now()` |
+
 `PRIMARY KEY (workflow_id, timer_name)` is the uniqueness guarantee behind
 `scheduleTimer`'s replace-on-ref and `markTimerFired`'s transactional
 consume. A partial index `suspendo_timer_journal_due` on
@@ -129,7 +139,9 @@ Orphaned workflows are recovered without a coordinator process
   `lease_until`.
 - `claimNext` atomically claims one non-`COMPLETED` row whose lease is `NULL`
   or `<= now()` using `FOR UPDATE SKIP LOCKED`, assigning it to the claimant
-  with a fresh DB-time deadline.
+  with a fresh DB-time deadline. Rows whose workflow run-header is terminal
+  (`COMPLETED`/`FAILED`, see below) are never claimed; rows without a header
+  (journals written before the run-header existed) stay claimable.
 - `renewLease` / `renewWorkflowLease` extend active, unexpired leases still
   owned by the claimant (`leased_by = claimant AND lease_until > now()`).
 - `PostgresWorker` polls for adoptable runs (`adoptOnce` / `run`), replays
@@ -145,6 +157,49 @@ val worker = PostgresWorker(journal, LeasePolicy()) {
 }
 worker.run() // runs until the enclosing coroutine is cancelled
 ```
+
+## Workflow run-header
+
+The journal is step-keyed, so before issue #60 a workflow-level question —
+"has this run finished?" — had no row to answer with. The operational hazard:
+a deployed jar **deletes a step** that an in-flight run left in `RUNNING` or
+`FAILED`; the row is claimable forever (`status <> 'COMPLETED'`), the replayed
+body never calls the step again, the lease expires, and `claimNext` re-claims
+it in an infinite loop until an admin `kill`.
+
+The minimal [D10](workflow-versioning.md) run-header closes it. Every step
+start (`markRunning`) upserts `suspendo_workflows` to `RUNNING`, and when a
+`PostgresWorker` replay finishes — the body returning normally, which is the
+engine's verdict of workflow terminality, not a count of completed rows — the
+worker marks the header `COMPLETED` via `markWorkflowCompleted`. `claimNext`
+skips every row of a run whose header is terminal, so the orphaned row of the
+deleted step is left exactly as recorded in the journal and never claimed
+again.
+
+Lifecycle of the header:
+
+- `markRunning` (any step start) — upserts `RUNNING` in the step's transaction;
+- `PostgresWorker` replay returns normally — `markWorkflowCompleted` (the
+  loop eliminator);
+- admin `kill` — finalizes `FAILED` in the kill transaction;
+- admin `retry` — reopens `RUNNING` in the retry transaction (a killed run
+  becomes adoptable again);
+- `markWorkflowFailed(workflowId)` — the explicit terminal lever for a host
+  that decides a run must stop being adopted (e.g. after its own bounded
+  retry budget). Ordinary replay failures do **not** reach it: a failed step
+  stays claimable by the journal's contract (failed is not terminal), so
+  automatic retry-by-readoption is preserved.
+
+Replay semantics of a completed run: non-completed rows of a run whose header
+reached `COMPLETED` stay in the journal exactly as recorded (an orphaned
+`RUNNING` row remains `RUNNING`) — the header, not row statuses, is what
+stops adoption. Two known limitations, stated honestly: the run-header is a
+Postgres-journal protocol, deliberately not part of the shared `Journal`
+contract yet, so the testkit's `InMemoryJournal` does not model workflow-level
+status; and runs resumed by a `TimerPoller` callback (not adopted by a
+`PostgresWorker`) keep their header `RUNNING` even when their replay finishes.
+The full versioning scope on top of this table (workflow type/version
+columns, version routing) remains deferred to D10 v2.
 
 ## Testing your setup
 

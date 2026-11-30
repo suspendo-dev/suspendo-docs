@@ -59,9 +59,10 @@ the last `COMPLETED` step. Keeping cancellation journaling minimal protects
 D8's `retryable` / `attempt` accounting and avoids ambiguity with admin `kill`
 (which refuses live-leased runs with `409 Conflict` and marks unleased
 non-completed steps `FAILED` non-retryably — see [Ktor plugin](ktor-plugin.md#admin-routes-run-listing-over-http)).
-Until a workflow run-header table lands
-([#60](https://github.com/suspendo-dev/suspendo/issues/60)), there is no
-workflow-level `CANCELLED` status or durable cancellation audit trail. This
+The workflow run-header ([#60](https://github.com/suspendo-dev/suspendo/issues/60),
+minimal D10 scope) records workflow-level `RUNNING`/`COMPLETED`/`FAILED`, but
+there is still no workflow-level `CANCELLED` status or durable cancellation
+audit trail (that remains D10 v2 scope). This
 posture is the other half of the structural contract with
 [Execution timeout (D11)](#execution-timeout-d11) below.
 
