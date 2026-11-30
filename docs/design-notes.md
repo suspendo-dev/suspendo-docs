@@ -26,9 +26,27 @@ and never overwritten; a later attempt may only supersede a *failed* one.
 Postgres first (`suspendo-postgres`);
 the protocol is an interface so SQLite (dev/test) and others can follow.
 
-**D4 — durable sleep is a record, not a delay.** `delayUntil(name, d)`
-appends a timer record; the workflow yields; workers wake it when the timer
-fires (a poller on the journal). No coroutine is parked for 24 hours.
+**D4 — durable sleep is a record, not a delay** (final shape: issue #4,
+2026-11-30). `delayUntil(name, d)` appends a `TimerRecord`
+(`TimerRef(workflowId, name)`, `dueAt`, `SCHEDULED`) to the journal and ends
+the current run invocation with `WorkflowYieldedException` — nothing is
+parked, no coroutine sleeps. The sleep is over when the journal says so: on
+re-invocation, a deadline that has passed consumes the timer
+(`markTimerFired`) and the body continues past the sleep — completed steps
+are skipped by the normal journal rules (D2) — while a deadline still ahead
+yields again (replays never move a deadline). Waking is a
+`TimerPoller(journal, clock, scanInterval) { resume }`: a scan loop over
+`Journal.pollDueTimers(now)` with injectable clock and interval, handing due
+records to the host's resume callback — the host owns the workflow bodies,
+so resumption is re-invoking the workflow function. Firing is
+**at-least-once**: the scan never claims timers (a record stays `SCHEDULED`
+until its resumed run consumes it), so a crash between wake-up and
+consumption re-delivers, and scans fire late by up to one interval — both
+harmless, because passing the sleep is idempotent and time-based. The timer
+operations live in a `TimerJournal` interface that `Journal` extends, with
+fail-fast defaults (`UnsupportedOperationException`) so a backend without
+timers errors at the call site instead of silently dropping sleeps
+(Postgres timer ops follow the step-journal work).
 
 **D5 — recovery by lease.** Any worker can adopt workflows orphaned by a dead
 process: rows carry a `lease_until` timestamp; workers claim pending/timed-out

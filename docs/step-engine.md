@@ -47,7 +47,44 @@ responsibility — the same contract DBOS/Restate give their users.
   `Journal` protocol (D1); engine unit tests run against the in-memory journal
   with no IO.
 
+## Durable sleep — `delayUntil(name, duration)`
+
+A sleep is a journaled timer, not a parked coroutine
+([D4](design-notes.md#core-bets)):
+
+```kotlin
+Suspendo.workflow(WorkflowId("order-1"), journal) {
+    step("charge") { paymentGateway.charge(order) }
+    delayUntil("remind", Duration.ofHours(24))
+    step("remind-customer") { mailer.remind(order) }
+}
+```
+
+The first invocation journals a `TimerRecord` due in 24 hours and **ends
+there** — it throws `WorkflowYieldedException`, the control-flow signal a
+worker (or test) catches at the invocation boundary. A `TimerPoller` scans
+the journal on an interval (clock and interval are injectable) and re-invokes
+the run when the timer comes due: the replay returns `charge`'s recorded
+payload without re-running it, consumes the timer, and continues to
+`remind-customer`.
+
+| Timer state at `delayUntil` | Engine behavior |
+|---|---|
+| No record | Schedule one (`dueAt = clock.now() + duration`), yield |
+| `SCHEDULED`, deadline ahead | Yield again — replays never move a deadline |
+| `SCHEDULED`, deadline passed | Consume (`FIRED`), continue past the sleep |
+| `FIRED` | Already consumed on an earlier resume — continue |
+
+Firing is **at-least-once**: the scan never claims timers, a crash between
+wake-up and consumption re-delivers the timer, and scans fire late by up to
+one scan interval — all harmless, because passing the sleep is idempotent and
+time-based. Timer names are unique per workflow run (`DuplicateTimerException`),
+the same rule as step names. The journal backend must implement the timer
+operations — backends without them fail fast with
+`UnsupportedOperationException` from the `Journal` defaults. A zero duration
+continues immediately; a negative duration fails fast.
+
 ## What is not here yet
 
-`retry` / `delayUntil`, the Postgres journal, worker lifecycle and recovery
-are separate M1 issues — see the [roadmap](roadmap.md).
+`retry`, worker recovery (D5) and the remaining M1 items are separate issues —
+see the [roadmap](roadmap.md).
