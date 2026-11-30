@@ -40,6 +40,7 @@ nav:
   - Spring integration: spring-integration.md
   - Testkit: testkit.md
   - Step engine: step-engine.md
+  - Timer poller wiring: timer-poller-wiring.md
   - Postgres journal: postgres-journal.md
   - SQLite journal: sqlite-journal.md
   - Run listing: run-listing.md

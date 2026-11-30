@@ -102,6 +102,10 @@ operations — backends without them fail fast with
 `UnsupportedOperationException` from the `Journal` defaults. A zero duration
 continues immediately; a negative duration fails fast.
 
+Running the poller in production — Ktor wiring, shutdown order against the
+drain-aware plugin, interval sizing, and the Postgres interim story — is the
+[Timer poller wiring](timer-poller-wiring.md) page.
+
 ## What is not here yet
 
 Worker recovery (D5) and the remaining M1 items are separate issues — see the
