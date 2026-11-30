@@ -24,7 +24,7 @@ Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 | Block throws (exhausted) | Journal `Failed(msg, retryable = false, attempt)`; propagate original exception (`maxAttempts == 1`) or `StepRetriesExhaustedException` (`maxAttempts > 1`) |
 | Block exceeds `timeout` | Cancel the block, journal `Failed(timeout msg, retryable, attempt)` — same budget as thrown failures (see [D11](design-notes.md#core-bets)) |
 | `Failed` record on replay | Not terminal — the block re-executes; a subsequent `Completed` supersedes `Failed` |
-| Cancelled (`CancellationException`) | Propagates **without** journaling a failure and **without** retrying — the step is unfinished, not failed |
+| External cancellation (`CancellationException`) | Propagates **without** journaling a failure and **without** retrying — the step is unfinished, not failed (see [D9](design-notes.md#core-bets)) |
 
 Because completed steps short-circuit, replaying the same `WorkflowId` after
 a crash resumes from exactly where the run stopped.
@@ -45,6 +45,25 @@ before waiting. To test retries without real sleeps, pass a virtual-time `delay`
 functor to `Suspendo.workflow(workflowId, journal, clock = ..., delay = { ... })`
 (for example, advancing `VirtualClock` from `suspendo-test`). Cross-restart
 retry budgets belong to recovery (D5).
+
+## Cancellation (D9)
+
+External coroutine cancellation of a running workflow — host shutdown after a
+drain timeout (D6), caller cancellation of the enclosing scope, or an outer
+`withTimeout` wrapping the workflow — propagates unchanged **without**
+journaling `Failed` and **without** consuming a retry attempt
+([D9](design-notes.md#core-bets)). The step stays unfinished (`RUNNING`, or
+absent if cancelled before `markRunning`), its lease expires once the worker
+stops renewing it, and a surviving worker re-adopts and replays the run from
+the last `COMPLETED` step. Keeping cancellation journaling minimal protects
+D8's `retryable` / `attempt` accounting and avoids ambiguity with admin `kill`
+(which refuses live-leased runs with `409 Conflict` and marks unleased
+non-completed steps `FAILED` non-retryably — see [Ktor plugin](ktor-plugin.md#admin-routes-run-listing-over-http)).
+Until a workflow run-header table lands
+([#60](https://github.com/suspendo-dev/suspendo/issues/60)), there is no
+workflow-level `CANCELLED` status or durable cancellation audit trail. This
+posture is the other half of the structural contract with
+[Execution timeout (D11)](#execution-timeout-d11) below.
 
 ## Execution timeout (D11)
 
@@ -67,13 +86,16 @@ fail every attempt immediately.
 
 Two interactions matter:
 
-- **External cancellation always wins.** If the *workflow itself* is cancelled
-  (host shutdown, admin kill, or an outer `withTimeout` wrapping the whole
-  workflow), the cancellation propagates unchanged — nothing is journaled, the
-  step stays unfinished, a later replay re-executes it. Only the engine's own
-  per-step timeout is converted into a journaled failure, and it surfaces as
-  `StepTimedOutException` (`maxAttempts == 1`) or as the last cause of
-  `StepRetriesExhaustedException` (`maxAttempts > 1`) — never as a
+- **External cancellation always wins ([D9](design-notes.md#core-bets) ↔
+  [D11](design-notes.md#core-bets)).** If the *workflow itself* is cancelled
+  (host shutdown after drain, caller cancellation, or an outer `withTimeout`
+  wrapping the whole workflow), the cancellation propagates unchanged — nothing
+  is journaled, the step stays unfinished, and a later replay re-executes it
+  (see [Cancellation (D9)](#cancellation-d9); admin `kill` is handled
+  separately on unleased rows rather than via coroutine cancellation). Only the
+  engine's own per-step timeout is converted into a journaled failure, and it
+  surfaces as `StepTimedOutException` (`maxAttempts == 1`) or as the last cause
+  of `StepRetriesExhaustedException` (`maxAttempts > 1`) — never as a
   `CancellationException`, so callers cannot mistake a durable step failure
   for a shutdown.
 
