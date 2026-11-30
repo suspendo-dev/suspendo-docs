@@ -6,12 +6,12 @@ transforming user code.
 
 ```kotlin
 Suspendo.workflow(WorkflowId("order-1"), journal) {
-    val charge = step("charge") { paymentGateway.charge(order) }
+    val charge = step("charge", retry = Backoff.exponential()) { paymentGateway.charge(order) }
     step("notify") { mailer.send(order.email, "paid: $charge") }
 }
 ```
 
-## Semantics of `step(name) { block }`
+## Semantics of `step(name, retry = RetryPolicy.none) { block }`
 
 Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 (D3):
@@ -20,12 +20,30 @@ Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 |---|---|
 | `Completed` record | Returns the recorded payload — the block is **never run** |
 | No record | `markRunning`, then run the block; journal `Completed(payload)` |
-| Block throws | Journal `Failed`, propagate the original exception unchanged |
-| `Failed` record | Not terminal — the block re-executes (retry policy is a separate issue) |
-| Cancelled (`CancellationException`) | Propagates **without** journaling a failure — the step is unfinished, not failed |
+| Block throws (attempts left) | Journal `Failed(msg, retryable = true, attempt)`, wait `retry.delayAfter(attempt)`, retry |
+| Block throws (exhausted) | Journal `Failed(msg, retryable = false, attempt)`; propagate original exception (`maxAttempts == 1`) or `StepRetriesExhaustedException` (`maxAttempts > 1`) |
+| `Failed` record on replay | Not terminal — the block re-executes; a subsequent `Completed` supersedes `Failed` |
+| Cancelled (`CancellationException`) | Propagates **without** journaling a failure and **without** retrying — the step is unfinished, not failed |
 
 Because completed steps short-circuit, replaying the same `WorkflowId` after
 a crash resumes from exactly where the run stopped.
+
+## Retries and backoff (D8)
+
+Retries are configured per step — the default is `RetryPolicy.none` so every
+retried step explicitly opts into the idempotency contract below:
+
+- `RetryPolicy.none` / `Backoff.none` — 1 attempt, no retries.
+- `RetryPolicy.fixed(delay, maxAttempts = 3)` / `Backoff.fixed(...)` — constant
+  delay between attempts.
+- `RetryPolicy.exponential(maxAttempts = 3, base = 100.milliseconds, factor = 2.0)` /
+  `Backoff.exponential(...)` — delay `base * factor^(failedAttempt - 1)`.
+
+Each failed attempt journals `StepOutcome.Failed(message, retryable, attempt)`
+before waiting. To test retries without real sleeps, pass a virtual-time `delay`
+functor to `Suspendo.workflow(workflowId, journal, clock = ..., delay = { ... })`
+(for example, advancing `VirtualClock` from `suspendo-test`). Cross-restart
+retry budgets belong to recovery (D5).
 
 ## Idempotency — read before writing step bodies
 
@@ -86,5 +104,5 @@ continues immediately; a negative duration fails fast.
 
 ## What is not here yet
 
-`retry`, worker recovery (D5) and the remaining M1 items are separate issues —
-see the [roadmap](roadmap.md).
+Worker recovery (D5) and the remaining M1 items are separate issues — see the
+[roadmap](roadmap.md).

@@ -68,6 +68,27 @@ contract: `decode(encode(r, s), s) == r`; a `null` result records a `null`
 payload; a malformed payload fails with a typed `PayloadDecodeException`,
 never a raw serializer exception.
 
+**D8 — per-step retry policy and journaled `retryable` / `attempt` accounting**
+(resolves open question 3, 2026-11-30). Retries are opted into **per step** via
+`step(name, retry = RetryPolicy.none)` (with `Backoff.none`, `Backoff.fixed`,
+`Backoff.exponential` as ergonomic aliases), not via a workflow-level default.
+Retry safety is a step-level property tied directly to D2's idempotency
+contract: silently retrying a non-idempotent step under a workflow-wide default
+is a footgun, whereas requiring opt-in at the `step(...)` call site keeps the
+idempotency check next to the code. Every failed attempt journals
+`StepOutcome.Failed(message, retryable, attempt)` where `attempt` is 1-based
+and `retryable` records the engine's verdict under the active policy: `true`
+when attempts remain (`attempt < retry.maxAttempts`), `false` on the final
+exhausted attempt or under `RetryPolicy.none`. Per D3, `Failed` remains
+**non-terminal** regardless of `retryable`: `retryable` is observability and
+scheduler metadata (for recovery workers and admin tooling), never a hard block
+against a later manual replay. Single-attempt failures propagate the original
+exception unchanged; multi-attempt exhaustion fails with
+`StepRetriesExhaustedException` carrying all attempt causes. Backoff waits run
+through an injectable `delay` functor on `Suspendo.workflow(..., delay = ...)`
+so tests drive retries with virtual time and never sleep for real. Cross-restart
+retry budgets belong to recovery (D5).
+
 ## Deferred (deliberately)
 
 - Deterministic replay of arbitrary code (Temporal/Restate-style) — needs
@@ -87,5 +108,8 @@ never a raw serializer exception.
    `CancellationException` escaping a step body propagates **without**
    journaling `Failed` — a cancelled step is unfinished, not failed, so a
    later replay re-executes it.
-3. Retry policy surface: per-step `Backoff` vs workflow-level defaults.
+3. ~~Retry policy surface: per-step `Backoff` vs workflow-level defaults~~ —
+   resolved as D8 (per-step `RetryPolicy` / `Backoff`, defaulting to
+   `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
+   step's policy still has attempts remaining).
 4. Versioning: what happens to in-flight runs when step code changes?
