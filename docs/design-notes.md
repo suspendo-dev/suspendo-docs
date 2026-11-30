@@ -36,6 +36,18 @@ work with `FOR UPDATE SKIP LOCKED` (Postgres). No coordinator process.
 a host app (Ktor plugin) can stop pulling new work, finish in-flight steps and
 shut down cleanly — same shape as the K8s readiness/drain model.
 
+**D7 — step results are serialized payloads, not memo-only** (resolves open
+question 1, 2026-11-30). A completed step's result is encoded by a `StepCodec`
+into the journal payload (`String?` on `StepOutcome.Completed`); the default
+`JsonStepCodec` uses kotlinx.serialization JSON, so step result types must be
+`@Serializable`. Payloads are what make a completed result survive a restart
+and resume cross-process — the point of D2 ("completed steps are skipped, not
+re-run"). Memo-only (results kept in memory, lost on restart → step re-runs)
+stays a documented non-durable fallback mode, never the default. Codec
+contract: `decode(encode(r, s), s) == r`; a `null` result records a `null`
+payload; a malformed payload fails with a typed `PayloadDecodeException`,
+never a raw serializer exception.
+
 ## Deferred (deliberately)
 
 - Deterministic replay of arbitrary code (Temporal/Restate-style) — needs
@@ -47,9 +59,9 @@ shut down cleanly — same shape as the K8s readiness/drain model.
 
 ## Open questions
 
-1. Step results: kotlinx.serialization payload vs in-memory memo only
-   (payloads enable cross-process resume; memo-only is simpler but recovery
-   must re-run steps whose results were lost).
+1. ~~Step results: kotlinx.serialization payload vs in-memory memo only~~ —
+   resolved as D7 (serialized payloads; memo-only stays a documented
+   non-durable fallback).
 2. Cancellation semantics: what cancels what (workflow vs step vs attempt)?
 3. Retry policy surface: per-step `Backoff` vs workflow-level defaults.
 4. Versioning: what happens to in-flight runs when step code changes?
