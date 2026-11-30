@@ -8,16 +8,16 @@
 
 ## M1 — minimal durable core
 
-- [ ] Gradle multi-module skeleton (`suspendo-core`, `suspendo-postgres`, `suspendo-ktor`, `suspendo-test`)
-- [ ] Core types: `WorkflowId`, `StepStatus`, journal protocol interface
-- [ ] Step engine: completed-step lookup → skip / execute → journal (D2)
-- [ ] Postgres journal: schema + transactional step completion (D3)
-- [ ] Recovery: lease-based adoption of orphaned runs (D5)
-- [ ] Retries with backoff per step
-- [ ] Durable sleep (`delayUntil`) with timer poller (D4)
-- [ ] Ktor plugin: start/stop workers, drain-aware shutdown (D6)
-- [ ] Testkit: virtual time, crash injection (kill a worker mid-workflow in tests)
-- [ ] Example app: order workflow with a real Postgres (docker-compose)
+- [x] Gradle multi-module skeleton (`suspendo-core`, `suspendo-postgres`, `suspendo-ktor`, `suspendo-test`)
+- [x] Core types: `WorkflowId`, `StepStatus`, journal protocol interface
+- [x] Step engine: completed-step lookup → skip / execute → journal (D2)
+- [x] Postgres journal: schema + transactional step completion (D3)
+- [x] Recovery: lease-based adoption of orphaned runs (D5)
+- [x] Retries with backoff per step
+- [x] Durable sleep (`delayUntil`) with timer poller (D4)
+- [x] Ktor plugin: start/stop workers, drain-aware shutdown (D6)
+- [x] Testkit: virtual time, crash injection (kill a worker mid-workflow in tests)
+- [ ] Example app: order workflow with a real Postgres (docker-compose) — *in progress in [suspendo-dev/examples#1](https://github.com/suspendo-dev/examples/issues/1)*
 
 ## M2 — operability
 
