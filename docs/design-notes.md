@@ -48,9 +48,25 @@ fail-fast defaults (`UnsupportedOperationException`) so a backend without
 timers errors at the call site instead of silently dropping sleeps
 (Postgres timer ops follow the step-journal work).
 
-**D5 — recovery by lease.** Any worker can adopt workflows orphaned by a dead
-process: rows carry a `lease_until` timestamp; workers claim pending/timed-out
-work with `FOR UPDATE SKIP LOCKED` (Postgres). No coordinator process.
+**D5 — recovery by lease** (final shape: issue #6, 2026-11-30). Any worker
+can adopt workflows orphaned by a dead process with no coordinator process:
+journal rows carry `leased_by` (worker id) and `lease_until` (`timestamptz`,
+extended in place in `V1__create_step_journal.sql` pre-release), backed by a
+partial index `suspendo_step_journal_due` over non-`COMPLETED` rows. Lease
+deadlines and expiry checks are owned strictly by Postgres `now()` — workers
+never compare application wall clocks. `markRunning` leases the active row to
+the owning worker; `complete` and `fail` release the lease (`NULL`). Workers
+claim one due/expired non-`COMPLETED` row atomically via
+`PostgresJournal.claimNext` (`SELECT ... FOR UPDATE SKIP LOCKED LIMIT 1`
+followed by an in-statement `UPDATE ... RETURNING`), then `PostgresWorker`
+replays the workflow via `Suspendo.workflow` (skipping `COMPLETED` steps,
+re-executing `RUNNING`/`FAILED` steps per D2) while a bounded coroutine
+heartbeat renews active leases via `renewWorkflowLease` (guarded by
+`leased_by = claimant AND status <> 'COMPLETED' AND lease_until > now()`).
+`LeasePolicy` configures lease duration, heartbeat interval (strictly shorter
+than the lease, default `leaseDuration / 3`), and idle adoption cadence; an
+injectable interval waiter drives poll and heartbeat loops deterministically
+in tests without sleeps.
 
 **D6 — lifecycle-aware workers.** Workers expose start/stop and drain hooks so
 a host app (Ktor plugin) can stop pulling new work, finish in-flight steps and
