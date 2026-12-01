@@ -28,12 +28,6 @@ install(Suspendo) {
   application, cancelled before the shutdown drain
   (see [Timer poller wiring](timer-poller-wiring.md)).
 
-!!! note "M1 status"
-    The plugin ships the lifecycle machinery and the configuration surface.
-    The worker engine that produces and claims work lands with the engine
-    milestone; until then workers idle politely and the journal only needs to
-    be configured, not polled.
-
 ## Shutdown: what happens, in order
 
 When the server stops (`server.stop(gracePeriod, timeout)`), the sequence is:

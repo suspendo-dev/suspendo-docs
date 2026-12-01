@@ -7,10 +7,8 @@ long-running work is split into `suspend` steps, every completed step is
 journaled, and after a crash the workflow resumes from exactly where it
 stopped — completed steps are skipped, not re-run.
 
-!!! note "Status: design phase (pre-alpha)"
-    No releases yet. Start with the [landscape review](landscape.md) for why
-    this project exists, the [design notes](design-notes.md) for how it will
-    work, and the [roadmap](roadmap.md) for what ships first.
+!!! note "Status: v0.1.0 on Maven Central"
+    Suspendo 0.1.0 is published under `io.github.suspendo-dev`. Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [landscape review](landscape.md) for why this project exists, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
 
 ## The pitch
 
@@ -40,7 +38,7 @@ Every JVM competitor today (Temporal, DBOS, JobRunr, Restate) is
 Java-idiomatic: annotations, blocking lambdas, dedicated thread pools —
 details in the [landscape review](landscape.md).
 
-## Modules (planned)
+## Modules
 
 | Module | Purpose |
 |---|---|

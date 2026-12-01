@@ -2,39 +2,32 @@
 
 > From zero to a durable workflow running on your machine.
 
-!!! note "Pre-alpha — no Maven Central release yet"
-    Until the first release, the library is consumed from your local Maven
-    repository: you publish it once from a checkout and add `mavenLocal()`.
-    This is the dev bootstrap, not the long-term installation story.
-    The upcoming 0.1.0 release will publish to Maven Central under the
-    `io.github.suspendo-dev` group (GitHub-based namespace verified through
-    the Central Portal); Kotlin packages stay `dev.suspendo.*` — only the
-    published GROUP changes.
+!!! note "0.1.0 on Maven Central"
+    Suspendo 0.1.0 is published to Maven Central under the `io.github.suspendo-dev` group — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
 
-## 1. Publish the library locally
-
-In a checkout of [suspendo-dev/suspendo](https://github.com/suspendo-dev/suspendo):
-
-```bash
-./gradlew publishToMavenLocal
-```
-
-Re-publish whenever you pull a new version of the library — your application
-builds read the snapshot from `mavenLocal()`.
-
-## 2. Minimal Gradle setup
+## 1. Add the dependency
 
 ```kotlin
 repositories {
-    mavenLocal()
     mavenCentral()
 }
 
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-core:0.0.1-SNAPSHOT")
-    implementation("io.github.suspendo-dev:suspendo-postgres:0.0.1-SNAPSHOT") // pulls in suspendo-core + the Postgres JDBC driver
-    implementation("io.github.suspendo-dev:suspendo-ktor:0.0.1-SNAPSHOT")    // pulls in suspendo-core + ktor-server-core
+    implementation("io.github.suspendo-dev:suspendo-core:0.1.0")
+    implementation("io.github.suspendo-dev:suspendo-postgres:0.1.0") // pulls in suspendo-core + the Postgres JDBC driver
+    implementation("io.github.suspendo-dev:suspendo-ktor:0.1.0")    // pulls in suspendo-core + ktor-server-core
 }
+```
+
+If your project uses a version catalog, pin the version once in `gradle/libs.versions.toml` and reference it from the dependencies block:
+
+```toml
+[versions]
+suspendo = "0.1.0"
+
+[libraries]
+suspendo-ktor = { module = "io.github.suspendo-dev:suspendo-ktor", version.ref = "suspendo" }
+suspendo-postgres = { module = "io.github.suspendo-dev:suspendo-postgres", version.ref = "suspendo" }
 ```
 
 Suspendo needs one Postgres table. The `suspendo-postgres` module ships the
@@ -50,7 +43,7 @@ The schema is a single table keyed by `(workflow_id, step_name)` — every
 column and the completion semantics are documented on the
 [Postgres journal](postgres-journal.md) page.
 
-## 3. Your first durable workflow
+## 2. Your first durable workflow
 
 The pitch workflow with the real M1 API. Every completed step is journaled;
 after a crash, replaying the same `WorkflowId` skips completed steps and
@@ -100,7 +93,7 @@ What each piece does:
   Postgres leases ([D5](design-notes.md#core-bets)); that worker wiring
   lives in the [Postgres journal](postgres-journal.md) page.
 
-## 4. Wire the workers into Ktor
+## 3. Wire the workers into Ktor
 
 ```kotlin
 import dev.suspendo.ktor.Suspendo
@@ -118,13 +111,7 @@ shutdown — the full lifecycle description, the interplay with
 `server.stop(gracePeriod, timeout)`, and the observability hooks are on the
 [Ktor plugin](ktor-plugin.md) page.
 
-!!! note "M1 status"
-    The plugin ships the lifecycle machinery, this configuration surface and,
-    opt-in, the read-only admin routes; the worker engine that produces and
-    claims work lands with the engine milestone — until then workers idle
-    politely and the journal only needs to be configured, not polled.
-
-## 5. Kubernetes: probes and drain
+## 4. Kubernetes: probes and drain
 
 The canonical pod spec for a Suspendo service:
 
@@ -176,3 +163,15 @@ spec:
 - [Examples](https://github.com/suspendo-dev/examples) — runnable apps
   (Ktor, Spring, Quarkus; different databases)
 - [Roadmap](roadmap.md) — what ships next
+
+## Bleeding edge: local development
+
+Released versions always resolve from Maven Central — the path above needs no bootstrap. The Maven Local publish is only for building against unreleased library `main` (a fix or a feature that has not shipped yet): publish the library once from a checkout, add `mavenLocal()` to your repositories while you use it, and remove the repository when you switch back to released versions.
+
+```bash
+git clone https://github.com/suspendo-dev/suspendo
+cd suspendo
+./gradlew publishToMavenLocal
+```
+
+Re-run `./gradlew publishToMavenLocal` whenever you pull newer library sources — your application build reads the locally published artifacts instead of the released ones for as long as `mavenLocal()` stays declared.
