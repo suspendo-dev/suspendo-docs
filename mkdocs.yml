@@ -6,6 +6,9 @@ repo_url: https://github.com/suspendo-dev/suspendo
 repo_name: suspendo-dev/suspendo
 copyright: Apache-2.0
 
+exclude_docs: |
+  announcement.md
+
 theme:
   name: material
   features:
