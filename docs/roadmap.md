@@ -39,30 +39,31 @@ Mirrors the [M3 milestone](https://github.com/suspendo-dev/suspendo/milestone/3)
 
 Core robustness:
 
-- [ ] Cancellation semantics — D9 decision on design-notes open question 2 ([#45](https://github.com/suspendo-dev/suspendo/issues/45))
-- [ ] Per-step execution timeout — overruns fail the step retryably ([#46](https://github.com/suspendo-dev/suspendo/issues/46))
+- [x] Cancellation semantics — D9 decision on design-notes open question 2 ([#45](https://github.com/suspendo-dev/suspendo/issues/45), [design notes](design-notes.md))
+- [x] Per-step execution timeout — overruns fail the step retryably ([#46](https://github.com/suspendo-dev/suspendo/issues/46), PR [#61](https://github.com/suspendo-dev/suspendo/pull/61), [design notes](design-notes.md))
+- [x] Deleted step + in-flight run → infinite re-claim loop — minimal workflow run-header pulled forward ([#60](https://github.com/suspendo-dev/suspendo/issues/60), PR [#62](https://github.com/suspendo-dev/suspendo/pull/62))
 - [ ] Timer contract extraction + payload contract decision, #34 follow-up ([#47](https://github.com/suspendo-dev/suspendo/issues/47))
 
 Design docs (differentiation bets):
 
-- [ ] Exactly-once side effects — design doc ([#48](https://github.com/suspendo-dev/suspendo/issues/48))
-- [ ] Workflow versioning strategy — design doc ([#49](https://github.com/suspendo-dev/suspendo/issues/49))
+- [x] Exactly-once side effects — design proposal (D12) ([#48](https://github.com/suspendo-dev/suspendo/issues/48), [D12](side-effects.md))
+- [x] Workflow versioning strategy — design proposal (D10) ([#49](https://github.com/suspendo-dev/suspendo/issues/49), [versioning](workflow-versioning.md))
 
 Reach:
 
-- [ ] Spring health indicator — Boot `HealthIndicator` + plain-Spring bean ([#50](https://github.com/suspendo-dev/suspendo/issues/50))
+- [x] Spring health indicator — Boot `HealthIndicator` + plain-Spring bean ([#50](https://github.com/suspendo-dev/suspendo/issues/50), PR [#63](https://github.com/suspendo-dev/suspendo/pull/63))
 - [ ] spring-postgres example ([#51](https://github.com/suspendo-dev/suspendo/issues/51))
-- [ ] sqlite-quickstart example — try it in 3 minutes ([#52](https://github.com/suspendo-dev/suspendo/issues/52))
-- [ ] README polish on the main repo — badges, benchmark table, positioning ([#53](https://github.com/suspendo-dev/suspendo/issues/53))
+- [x] sqlite-quickstart example — try it in 3 minutes ([#52](https://github.com/suspendo-dev/suspendo/issues/52), examples PR [#7](https://github.com/suspendo-dev/examples/pull/7))
+- [x] README polish on the main repo — badges, benchmark table, positioning ([#53](https://github.com/suspendo-dev/suspendo/issues/53), PR [#57](https://github.com/suspendo-dev/suspendo/pull/57))
 - [ ] Announcement post draft — Show HN / r/Kotlin (draft only) ([#54](https://github.com/suspendo-dev/suspendo/issues/54))
 
 Infra & docs:
 
-- [ ] Version → 0.2.0-SNAPSHOT + CHANGELOG `Unreleased` template ([#41](https://github.com/suspendo-dev/suspendo/issues/41))
-- [ ] GitHub Release for v0.1.0 — notes from the CHANGELOG ([#42](https://github.com/suspendo-dev/suspendo/issues/42))
-- [ ] Examples repo CI — smoke build on PR/push ([#43](https://github.com/suspendo-dev/suspendo/issues/43))
+- [x] Version → 0.2.0-SNAPSHOT + CHANGELOG `Unreleased` template ([#41](https://github.com/suspendo-dev/suspendo/issues/41), PR [#58](https://github.com/suspendo-dev/suspendo/pull/58))
+- [x] GitHub Release for v0.1.0 — notes from the CHANGELOG ([#42](https://github.com/suspendo-dev/suspendo/issues/42))
+- [x] Examples repo CI — smoke build on PR/push ([#43](https://github.com/suspendo-dev/suspendo/issues/43), examples PR [#6](https://github.com/suspendo-dev/examples/pull/6))
+- [x] JaCoCo floor 0.70 → 0.80 ([#56](https://github.com/suspendo-dev/suspendo/issues/56), PR [#59](https://github.com/suspendo-dev/suspendo/pull/59))
 - [ ] Dokka API reference in docs deploy ([#55](https://github.com/suspendo-dev/suspendo/issues/55))
-- [ ] JaCoCo floor 0.70 → 0.75–0.80 ([#56](https://github.com/suspendo-dev/suspendo/issues/56))
 
 ## Beyond M3 (not scheduled)
 
