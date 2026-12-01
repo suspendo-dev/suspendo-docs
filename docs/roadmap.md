@@ -42,7 +42,7 @@ Core robustness:
 - [x] Cancellation semantics — D9 decision on design-notes open question 2 ([#45](https://github.com/suspendo-dev/suspendo/issues/45), [design notes](design-notes.md))
 - [x] Per-step execution timeout — overruns fail the step retryably ([#46](https://github.com/suspendo-dev/suspendo/issues/46), PR [#61](https://github.com/suspendo-dev/suspendo/pull/61), [design notes](design-notes.md))
 - [x] Deleted step + in-flight run → infinite re-claim loop — minimal workflow run-header pulled forward ([#60](https://github.com/suspendo-dev/suspendo/issues/60), PR [#62](https://github.com/suspendo-dev/suspendo/pull/62))
-- [ ] Timer contract extraction + payload contract decision, #34 follow-up ([#47](https://github.com/suspendo-dev/suspendo/issues/47))
+- [x] Timer contract extraction + payload contract decision, #34 follow-up ([#47](https://github.com/suspendo-dev/suspendo/issues/47), PR [#71](https://github.com/suspendo-dev/suspendo/pull/71), [D13](design-notes.md) — shared `AbstractTimerJournalContract` + semantic JSON equality; jsonb byte-format is backend-defined)
 
 Design docs (differentiation bets):
 
