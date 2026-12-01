@@ -24,6 +24,24 @@ jobs:
           python-version: "3.12"
       - run: pip install mkdocs-material
       - run: mkdocs build --strict
+      - name: Checkout library for Dokka API reference
+        uses: actions/checkout@v4
+        with:
+          repository: suspendo-dev/suspendo
+          ref: main
+          path: _suspendo
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Generate Dokka API reference
+        working-directory: _suspendo
+        run: ./gradlew :dokkaGenerate --no-daemon
+      - name: Copy Dokka HTML into site/api
+        run: |
+          mkdir -p site/api
+          cp -r _suspendo/build/dokka/html/. site/api/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
