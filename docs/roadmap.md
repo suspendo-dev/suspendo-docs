@@ -33,7 +33,7 @@ Per-release changes: [CHANGELOG.md](https://github.com/suspendo-dev/suspendo/blo
 - [x] Benchmark: journal throughput per step ([results](benchmarks.md), [#38](https://github.com/suspendo-dev/suspendo/issues/38) — JMH module landed via [#39](https://github.com/suspendo-dev/suspendo/pull/39))
 - [x] SQLite journal for tests and small deployments ([#25](https://github.com/suspendo-dev/suspendo/issues/25))
 
-## M3 — robustness & reach (in progress)
+## M3 — robustness & reach (done, released in 0.2.0)
 
 Mirrors the [M3 milestone](https://github.com/suspendo-dev/suspendo/milestone/3)'s issues.
 
@@ -63,7 +63,9 @@ Infra & docs:
 - [x] GitHub Release for v0.1.0 — notes from the CHANGELOG ([#42](https://github.com/suspendo-dev/suspendo/issues/42))
 - [x] Examples repo CI — smoke build on PR/push ([#43](https://github.com/suspendo-dev/suspendo/issues/43), examples PR [#6](https://github.com/suspendo-dev/examples/pull/6))
 - [x] JaCoCo floor 0.70 → 0.80 ([#56](https://github.com/suspendo-dev/suspendo/issues/56), PR [#59](https://github.com/suspendo-dev/suspendo/pull/59))
-- [ ] Dokka API reference in docs deploy ([#55](https://github.com/suspendo-dev/suspendo/issues/55))
+- [x] Dokka API reference in docs deploy ([#55](https://github.com/suspendo-dev/suspendo/issues/55), PRs [#64](https://github.com/suspendo-dev/suspendo/pull/64) + docs [#32](https://github.com/suspendo-dev/suspendo-docs/pull/32) — live at /api/)
+- [x] suspendo-micrometer stabilized + published as the 7th artifact ([#66](https://github.com/suspendo-dev/suspendo/issues/66), PR [#72](https://github.com/suspendo-dev/suspendo/pull/72))
+- [x] 0.2.0 release train — CHANGELOG flip, tag `v0.2.0`, repo1 verified (all 7 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.2.0) ([#69](https://github.com/suspendo-dev/suspendo/issues/69))
 
 ## Beyond M3 (not scheduled)
 

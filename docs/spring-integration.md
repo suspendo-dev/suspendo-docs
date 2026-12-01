@@ -7,8 +7,8 @@ application lifecycle (design notes, [D6](design-notes.md)): workers start at
 context refresh and drain cleanly on context close — the same drain-aware
 semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape.
 
-!!! note "Released in 0.1.0"
-    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.1.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+!!! note "Released"
+    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.2.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 ## Plain Spring (no Boot)
 
@@ -39,7 +39,7 @@ Add the starter dependency — it pulls `suspendo-spring` (and
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.1.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.2.0")
 }
 ```
 
@@ -86,8 +86,8 @@ millisecond values) without any settings bean.
 
 ## Health
 
-!!! note "Not part of the 0.1.0 release"
-    The health indicators land after 0.1.0 — the released `0.1.0` starter does not register `SuspendoHealthIndicator` yet. To use them today, publish the library's `main` branch into your local Maven repository (`./gradlew publishToMavenLocal` in a [suspendo](https://github.com/suspendo-dev/suspendo) checkout); the `0.2.0-SNAPSHOT` coordinates below resolve from there.
+!!! note "Released in 0.2.0"
+    The health indicators ship in the released `0.2.0` starter — `SuspendoHealthIndicator` registers out of the box, no bootstrap needed. To build against unreleased library `main` instead, see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 Suspendo ships a health check ([#50](https://github.com/suspendo-dev/suspendo/issues/50)):
 **UP** when the workers are running *and* the journal answers a lightweight
@@ -108,7 +108,7 @@ the starter does not force the jar:
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.2.0-SNAPSHOT")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.2.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```
