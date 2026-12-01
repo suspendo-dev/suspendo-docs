@@ -55,7 +55,7 @@ Reach:
 - [ ] spring-postgres example ([#51](https://github.com/suspendo-dev/suspendo/issues/51))
 - [x] sqlite-quickstart example — try it in 3 minutes ([#52](https://github.com/suspendo-dev/suspendo/issues/52), examples PR [#7](https://github.com/suspendo-dev/examples/pull/7))
 - [x] README polish on the main repo — badges, benchmark table, positioning ([#53](https://github.com/suspendo-dev/suspendo/issues/53), PR [#57](https://github.com/suspendo-dev/suspendo/pull/57))
-- [ ] Announcement post draft — Show HN / r/Kotlin (draft only) ([#54](https://github.com/suspendo-dev/suspendo/issues/54))
+- [x] Announcement post draft — Show HN / r/Kotlin (draft only, excluded from the site build; owner reviews and publishes) ([#54](https://github.com/suspendo-dev/suspendo/issues/54), [announcement.md](announcement.md))
 
 Infra & docs:
 
