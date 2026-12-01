@@ -1,8 +1,6 @@
 # Metrics
 
-The `suspendo-micrometer` module (internal during M2 — not yet published)
-binds Suspendo's journals to [Micrometer](https://micrometer.io). One working
-binding first, more as M2 progresses.
+The `suspendo-micrometer` module (lives in the repository — not published to Maven Central yet) binds Suspendo's journals to [Micrometer](https://micrometer.io). One working binding first, more as the module matures.
 
 ## Journal status gauges
 
