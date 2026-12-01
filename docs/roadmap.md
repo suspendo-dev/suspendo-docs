@@ -67,7 +67,7 @@ Infra & docs:
 
 ## Beyond M3 (not scheduled)
 
-Evaluation tracks dropped from the milestone slicing — no issues filed yet:
+Recorded design bets — evaluated, not scheduled for implementation:
 
-- Strict mode / deterministic replay investigation (codegen or compiler plugin)
-- KMP evaluation (native workers)
+- Strict mode / deterministic replay — [D14](design-notes.md#core-bets) ([#67](https://github.com/suspendo-dev/suspendo/issues/67)): **no-go** on KSP/IR compiler plugins; optional `suspendo-detekt` static rule is the only realistic 0.x-era candidate
+- KMP evaluation (native workers) — [D15](design-notes.md#core-bets) ([#68](https://github.com/suspendo-dev/suspendo/issues/68)): **no-go for now** (JVM-first through 0.x; minimal `kotlin.time` + native SQLite slice documented if revisited)
