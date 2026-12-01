@@ -39,7 +39,7 @@ Add the starter dependency — it pulls `suspendo-spring` (and
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.1.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.2.0")
 }
 ```
 
