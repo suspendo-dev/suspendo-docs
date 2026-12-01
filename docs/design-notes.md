@@ -269,6 +269,8 @@ taxonomy, competitor research (Stripe, Temporal, Restate, DBOS), worked
 credit-card walkthrough, and M-scope live in
 [Exactly-once side effects](side-effects.md).
 
+**D13 — payload byte-format contract: backend-defined formatting, semantic JSON equality in shared contracts** (issue [#47](https://github.com/suspendo-dev/suspendo/issues/47), 2026-12-01). Completed step payloads are serialized JSON (D7), but their on-disk byte representation is **backend-defined**: `PostgresJournal` stores payloads as `jsonb`, which normalizes whitespace and object key order (`{"amount":42}` → `{"amount": 42}`), whereas `SqliteJournal` stores payloads verbatim as `TEXT` (and `InMemoryJournal` retains strings verbatim). Because backends legitimately differ in formatting while preserving JSON content, shared protocol contract cases in `AbstractJournalContract` compare **semantic JSON equality** (parsing stored and expected payloads into JSON structures rather than comparing raw bytes) — rejecting opaque/non-JSON payloads while allowing every backend to subclass the single shared contract directly. Byte-exact format assertions remain backend-specific where they add value (`PostgresJournalRowSemanticsSpec` pins `jsonb` normalization; `SqliteJournalContractSpec` pins verbatim `TEXT` storage). Timer protocol cases carry no payloads and live in a separate `AbstractTimerJournalContract` (D4) so step and timer contracts stay decoupled across backends.
+
 ## Deferred (deliberately)
 
 - Deterministic replay of arbitrary code (Temporal/Restate-style) — needs
@@ -301,3 +303,4 @@ credit-card walkthrough, and M-scope live in
   resolved as **D8** (per-step `RetryPolicy` / `Backoff`, defaulting to
   `RetryPolicy.none`; `StepOutcome.Failed.retryable` records whether the
   step's policy still has attempts remaining).
+- ~~Payload byte-format contract: jsonb normalization vs verbatim storage across backends~~ — resolved as **D13** (byte-format is backend-defined — Postgres `jsonb` normalizes, SQLite `TEXT` is verbatim; shared contract cases compare semantic JSON equality and byte-exact assertions stay backend-specific; issue [#47](https://github.com/suspendo-dev/suspendo/issues/47)).
