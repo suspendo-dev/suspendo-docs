@@ -67,7 +67,7 @@ Infra & docs:
 - [x] suspendo-micrometer stabilized + published as the 7th artifact ([#66](https://github.com/suspendo-dev/suspendo/issues/66), PR [#72](https://github.com/suspendo-dev/suspendo/pull/72))
 - [x] 0.2.0 release train — CHANGELOG flip, tag `v0.2.0`, repo1 verified (all 7 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.2.0) ([#69](https://github.com/suspendo-dev/suspendo/issues/69))
 
-## M4 — expressiveness & control (in progress)
+## M4 — expressiveness & control (done, released in 0.3.0)
 
 Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)'s issues.
 
@@ -80,6 +80,7 @@ Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)
 - [x] Signals engine slice per D17 ([#81](https://github.com/suspendo-dev/suspendo/issues/81), PR [#87](https://github.com/suspendo-dev/suspendo/pull/87) — sealed `YieldReason`, `awaitSignal`/`awaitSignalOrNull` yield model, `sendSignal` with `SendSignalResult`, V4 migration, FIFO-per-(workflow, signal), idempotency dedup, PENDING early signals, journaled TIMED_OUT)
 - [x] Ktor/Spring/admin wiring + docs pages for schedules and signals ([#82](https://github.com/suspendo-dev/suspendo/issues/82), PR [#88](https://github.com/suspendo-dev/suspendo/pull/88) — Ktor `schedules { }`/`signals { }` blocks, Spring poller autoconfiguration with scan-interval properties, admin schedule list/pause/resume, [scheduled-workflows](scheduled-workflows.md) + [signals](signals.md) guides)
 - [x] Approval-gate example — human-in-the-loop via signals ([#83](https://github.com/suspendo-dev/suspendo/issues/83), examples PR [#11](https://github.com/suspendo-dev/examples/pull/11) — [approval-gate](https://github.com/suspendo-dev/examples/tree/main/approval-gate): kill mid-await → restart → still WAITING → approve → COMPLETED, live-verified)
+- [x] 0.3.0 release train — CHANGELOG flip, tag `v0.3.0`, repo1 verified (all 8 artifacts incl. `suspendo-detekt`), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.3.0)
 
 ## Beyond M3 (not scheduled)
 
