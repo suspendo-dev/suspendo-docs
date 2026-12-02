@@ -82,6 +82,15 @@ Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)
 - [x] Approval-gate example — human-in-the-loop via signals ([#83](https://github.com/suspendo-dev/suspendo/issues/83), examples PR [#11](https://github.com/suspendo-dev/examples/pull/11) — [approval-gate](https://github.com/suspendo-dev/examples/tree/main/approval-gate): kill mid-await → restart → still WAITING → approve → COMPLETED, live-verified)
 - [x] 0.3.0 release train — CHANGELOG flip, tag `v0.3.0`, repo1 verified (all 8 artifacts incl. `suspendo-detekt`), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.3.0)
 
+## M5 — durable queues & resolution ops (in progress)
+
+Mirrors the [M5 milestone](https://github.com/suspendo-dev/suspendo/milestone/5)'s issues.
+
+- [ ] Durable queues design — D18 decision ([#91](https://github.com/suspendo-dev/suspendo/issues/91), [design notes](design-notes.md))
+- [ ] D12 follow-up — side-effect resolution ops (admin + gauge + `maxKeyAge`) ([#92](https://github.com/suspendo-dev/suspendo/issues/92))
+- [ ] D16 follow-up — schedule backfill + admin trigger-on-demand ([#93](https://github.com/suspendo-dev/suspendo/issues/93))
+- [ ] Announcement draft refresh — 0.3.0 features (draft only, owner publishes) ([#94](https://github.com/suspendo-dev/suspendo/issues/94))
+
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
