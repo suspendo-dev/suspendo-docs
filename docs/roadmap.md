@@ -74,8 +74,8 @@ Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)
 - [x] Scheduled workflows design — D16 decision ([#75](https://github.com/suspendo-dev/suspendo/issues/75), [design notes](design-notes.md) — code-declared schedules reconciled at startup, SKIP overlap, SKIP_MISSED default)
 - [x] Signals / external events design — D17 decision ([#76](https://github.com/suspendo-dev/suspendo/issues/76), [design notes](design-notes.md) — yield-model `awaitSignal`, producer `sendSignal`, FIFO-per-workflow)
 - [ ] Exactly-once side effects implementation per D12 ([#77](https://github.com/suspendo-dev/suspendo/issues/77), [D12](side-effects.md))
-- [ ] suspendo-detekt Tier-1 rule — flag non-deterministic calls in workflow bodies ([#78](https://github.com/suspendo-dev/suspendo/issues/78), [D14](design-notes.md))
-- [ ] Comparison page — Suspendo vs DBOS vs Temporal for Kotlin developers ([#79](https://github.com/suspendo-dev/suspendo/issues/79))
+- [x] suspendo-detekt Tier-1 rule — flag non-deterministic calls in workflow bodies ([#78](https://github.com/suspendo-dev/suspendo/issues/78), PR [#84](https://github.com/suspendo-dev/suspendo/pull/84) — 8th published artifact, rule set `suspendo`, `NonDeterministicCallInWorkflow`)
+- [x] Comparison page — Suspendo vs DBOS vs Temporal for Kotlin developers ([#79](https://github.com/suspendo-dev/suspendo/issues/79), [comparison](comparison.md))
 
 ## Beyond M3 (not scheduled)
 
