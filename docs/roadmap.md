@@ -67,6 +67,16 @@ Infra & docs:
 - [x] suspendo-micrometer stabilized + published as the 7th artifact ([#66](https://github.com/suspendo-dev/suspendo/issues/66), PR [#72](https://github.com/suspendo-dev/suspendo/pull/72))
 - [x] 0.2.0 release train — CHANGELOG flip, tag `v0.2.0`, repo1 verified (all 7 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.2.0) ([#69](https://github.com/suspendo-dev/suspendo/issues/69))
 
+## M4 — expressiveness & control (in progress)
+
+Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)'s issues.
+
+- [ ] Scheduled workflows design — D16 decision ([#75](https://github.com/suspendo-dev/suspendo/issues/75), [design notes](design-notes.md))
+- [ ] Signals / external events design — D17 decision ([#76](https://github.com/suspendo-dev/suspendo/issues/76), [design notes](design-notes.md))
+- [ ] Exactly-once side effects implementation per D12 ([#77](https://github.com/suspendo-dev/suspendo/issues/77), [D12](side-effects.md))
+- [ ] suspendo-detekt Tier-1 rule — flag non-deterministic calls in workflow bodies ([#78](https://github.com/suspendo-dev/suspendo/issues/78), [D14](design-notes.md))
+- [ ] Comparison page — Suspendo vs DBOS vs Temporal for Kotlin developers ([#79](https://github.com/suspendo-dev/suspendo/issues/79))
+
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
