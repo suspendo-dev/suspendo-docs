@@ -76,6 +76,10 @@ Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)
 - [x] Exactly-once side effects implementation per D12 ([#77](https://github.com/suspendo-dev/suspendo/issues/77), PR [#85](https://github.com/suspendo-dev/suspendo/pull/85) — `WorkflowContext.sideEffect` with write-ahead intent, fail-closed `SideEffectOutcomeUnknownException` default, opt-in `IDEMPOTENT_RETRY`, `SideEffectJournal` in Postgres (V2)/SQLite/testkit)
 - [x] suspendo-detekt Tier-1 rule — flag non-deterministic calls in workflow bodies ([#78](https://github.com/suspendo-dev/suspendo/issues/78), PR [#84](https://github.com/suspendo-dev/suspendo/pull/84) — 8th published artifact, rule set `suspendo`, `NonDeterministicCallInWorkflow`)
 - [x] Comparison page — Suspendo vs DBOS vs Temporal for Kotlin developers ([#79](https://github.com/suspendo-dev/suspendo/issues/79), [comparison](comparison.md))
+- [x] Scheduled workflows engine slice per D16 ([#80](https://github.com/suspendo-dev/suspendo/issues/80), PR [#86](https://github.com/suspendo-dev/suspendo/pull/86) — `ScheduleJournal` + `applySchedules` startup reconcile, V3 migration, `FOR UPDATE SKIP LOCKED` exactly-once fire, SKIP/ALLOW overlap, SkipMissed/FireOnceLatest)
+- [ ] Signals engine slice per D17 ([#81](https://github.com/suspendo-dev/suspendo/issues/81))
+- [ ] Ktor/Spring/admin wiring + docs pages for schedules and signals ([#82](https://github.com/suspendo-dev/suspendo/issues/82))
+- [ ] Approval-gate example — human-in-the-loop via signals ([#83](https://github.com/suspendo-dev/suspendo/issues/83))
 
 ## Beyond M3 (not scheduled)
 
