@@ -87,7 +87,7 @@ Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)
 Mirrors the [M5 milestone](https://github.com/suspendo-dev/suspendo/milestone/5)'s issues.
 
 - [x] Durable queues design — D18 decision ([#91](https://github.com/suspendo-dev/suspendo/issues/91), [design notes](design-notes.md) — `QueueJournal` + `enqueue`/`QueueSpec` consumer workflows, per-queue `maxConcurrency` lease gate, FIFO SKIP LOCKED, backpressure at dispatch)
-- [ ] D12 follow-up — side-effect resolution ops (admin + gauge + `maxKeyAge`) ([#92](https://github.com/suspendo-dev/suspendo/issues/92))
+- [x] D12 follow-up — side-effect resolution ops (admin + gauge + `maxKeyAge`) ([#92](https://github.com/suspendo-dev/suspendo/issues/92), PR [#95](https://github.com/suspendo-dev/suspendo/pull/95) — `SideEffectResolutionOps` (resolve-complete/fail/allow-retry with lease guards), admin unknown-outcome list + resolve routes, `suspendo.sideeffects.unknown` gauge, `maxKeyAge` fail-fast guardrail)
 - [ ] D16 follow-up — schedule backfill + admin trigger-on-demand ([#93](https://github.com/suspendo-dev/suspendo/issues/93))
 - [x] Announcement draft refresh — 0.3.0 features (draft only, owner publishes) ([#94](https://github.com/suspendo-dev/suspendo/issues/94), [announcement.md](announcement.md))
 
