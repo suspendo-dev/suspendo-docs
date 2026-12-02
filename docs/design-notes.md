@@ -240,33 +240,33 @@ boundary as a captured value rather than a rethrown exception, because kotlinx
 stack-trace recovery clones every exception crossing a coroutine boundary and
 D8 pins the original-exception-identity contract.
 
-**D12 — write-ahead intent journaling for external side effects (proposed,
-issue [#48](https://github.com/suspendo-dev/suspendo/issues/48)).** True
+**D12 — write-ahead intent journaling for external side effects (implemented,
+issue [#77](https://github.com/suspendo-dev/suspendo/issues/77), design
+[#48](https://github.com/suspendo-dev/suspendo/issues/48)).** True
 end-to-end exactly-once external side effects are impossible without remote
 cooperation (no atomic commit spans Postgres and an arbitrary payment or email
 API), and plain `step(...)` (D2/D8/D11) stays at-least-once — `lookup` returns
 `null` for `RUNNING` rows, so crash recovery or a per-step timeout silently
-re-executes the block. D12 proposes an opt-in `AdminWriteOps`-style backend
+re-executes the block. D12 ships an opt-in `AdminWriteOps`-style backend
 capability (`SideEffectJournal`, additive table `suspendo_side_effect_journal`
-transactional with `suspendo_step_journal` where the backend supports it;
-`StepStatus` unchanged) paired with `WorkflowContext.sideEffect(name,
+— Postgres V2 resource `db/V2__create_side_effect_journal.sql`, SQLite
+auto-provisioned in V1, and testkit `InMemoryJournal`; `StepStatus` and
+`suspendo_step_journal` unchanged) paired with `WorkflowContext.sideEffect(name,
 idempotencyKey, onUnknownOutcome, timeout, retry) { persistedKey -> ... }`.
 The engine atomically commits `INTENT_RECORDED` + the canonical
 `idempotencyKey` *before* running the block and commits `COMPLETED(payload)`
 after; on replay or timeout with an intent but no recorded outcome, the default
-policy **`FAIL_WITH_MANUAL_RESOLUTION`** refuses automatic re-execution, parks
-the run out of `claimNext` to prevent hot-loops, and throws
-`SideEffectOutcomeUnknownException` carrying the persisted key for operator or
-reconciler resolution (`SideEffectResolutionOps`: `resolveCompleted`,
-`resolveFailed`, `allowRetry`). Workflows calling an API that genuinely
-deduplicates by key can opt into **`IDEMPOTENT_RETRY`**, which re-runs with the
-exact persisted key (never minting a fresh key on replay). Calling `sideEffect`
-on a backend without `SideEffectJournal` fails fast with
-`UnsupportedOperationException`. Unknown-outcome timeouts and W3/W4 crashes
-still require external verification or remote deduplication — D12 manages the
-window honestly rather than claiming to eliminate it. Full crash-window
-taxonomy, competitor research (Stripe, Temporal, Restate, DBOS), worked
-credit-card walkthrough, and M-scope live in
+policy **`FAIL_WITH_MANUAL_RESOLUTION`** refuses automatic re-execution and
+throws `SideEffectOutcomeUnknownException` carrying the persisted key for
+out-of-band operator or reconciler resolution (while replay of a `FAILED`
+record throws `SideEffectFailedException`). Workflows calling an API that
+genuinely deduplicates by key can opt into **`IDEMPOTENT_RETRY`**, which
+re-runs with the exact persisted key (never minting a fresh key on replay).
+Calling `sideEffect` on a backend without `SideEffectJournal` fails fast with
+`UnsupportedOperationException`. Lease-guarded `SideEffectResolutionOps` and
+transactional step-row pairing remain deferred to a follow-up slice. Full
+crash-window taxonomy, competitor research (Stripe, Temporal, Restate, DBOS),
+worked credit-card walkthrough, and shipped behavior live in
 [Exactly-once side effects](side-effects.md).
 
 **D13 — payload byte-format contract: backend-defined formatting, semantic JSON equality in shared contracts** (issue [#47](https://github.com/suspendo-dev/suspendo/issues/47), 2026-12-01). Completed step payloads are serialized JSON (D7), but their on-disk byte representation is **backend-defined**: `PostgresJournal` stores payloads as `jsonb`, which normalizes whitespace and object key order (`{"amount":42}` → `{"amount": 42}`), whereas `SqliteJournal` stores payloads verbatim as `TEXT` (and `InMemoryJournal` retains strings verbatim). Because backends legitimately differ in formatting while preserving JSON content, shared protocol contract cases in `AbstractJournalContract` compare **semantic JSON equality** (parsing stored and expected payloads into JSON structures rather than comparing raw bytes) — rejecting opaque/non-JSON payloads while allowing every backend to subclass the single shared contract directly. Byte-exact format assertions remain backend-specific where they add value (`PostgresJournalRowSemanticsSpec` pins `jsonb` normalization; `SqliteJournalContractSpec` pins verbatim `TEXT` storage). Timer protocol cases carry no payloads and live in a separate `AbstractTimerJournalContract` (D4) so step and timer contracts stay decoupled across backends.
