@@ -38,6 +38,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Landscape: landscape.md
+  - Comparison: comparison.md
   - Design notes: design-notes.md
   - Workflow versioning: workflow-versioning.md
   - Exactly-once side effects: side-effects.md
