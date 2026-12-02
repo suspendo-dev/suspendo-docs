@@ -157,7 +157,9 @@ spec:
 
 ## Where to go next
 
-- [Design notes](design-notes.md) — the D1–D8 decisions behind the API
+- [Scheduled workflows](scheduled-workflows.md) — code-declared cron and one-shot schedules reconciled at startup, hosted in Ktor or Spring Boot
+- [Signals](signals.md) — durable external events (`awaitSignal` / `sendSignal`) for human-in-the-loop approvals, webhooks, and callbacks
+- [Design notes](design-notes.md) — the D1–D17 decisions behind the API
 - [Testkit](testkit.md) — test the workflow above with virtual time and
   simulated crashes, no database and no real sleeps
 - [Examples](https://github.com/suspendo-dev/examples) — runnable apps
