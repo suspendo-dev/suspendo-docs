@@ -69,6 +69,17 @@ mirrors the lease index pattern: `pollDueTimers` is one narrow indexed read
 in delivery order, and `FIRED` rows (the steady-state majority) never enter
 the index.
 
+### V2 migration — write-ahead side effects (D12)
+
+To use `WorkflowContext.sideEffect` ([D12](side-effects.md)), also apply the
+additive `db/V2__create_side_effect_journal.sql` classpath resource
+(`SIDE_EFFECT_JOURNAL_DDL_RESOURCE`) after V1 — like V1, the library never
+auto-migrates. It creates `suspendo_side_effect_journal` keyed by
+`(workflow_id, step_name)` (`idempotency_key`, `status` in
+`INTENT_RECORDED` / `COMPLETED` / `FAILED`, `payload` `jsonb`, `error_message`,
+`created_at` and `updated_at` written by `now()`) and the partial index
+`suspendo_side_effect_unknown` over `INTENT_RECORDED` rows.
+
 ## Clock contract
 
 Lease times are owned strictly by the database: every `updated_at` and

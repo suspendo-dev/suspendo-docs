@@ -1,10 +1,14 @@
-# Exactly-once side effects (D12 — design proposal)
+# Exactly-once side effects (D12)
 
-> **Status:** Design proposal for [#48](https://github.com/suspendo-dev/suspendo/issues/48)
-> (differentiation bet #1; proposed [D12](design-notes.md#core-bets)). No engine,
-> protocol, or schema changes are merged yet; this page frames the fundamental
-> impossibility and crash windows, surveys competitor semantics from primary
-> sources, and proposes a minimal, honest design for owner review.
+> **Status:** Implemented in [#77](https://github.com/suspendo-dev/suspendo/issues/77)
+> (design proposal [#48](https://github.com/suspendo-dev/suspendo/issues/48),
+> [D12](design-notes.md#core-bets)). Ships `WorkflowContext.sideEffect`,
+> `SideEffectJournal`, `SideEffectRecoveryPolicy`, `SideEffectOutcomeUnknownException`,
+> `SideEffectFailedException`, Postgres V2 DDL (`db/V2__create_side_effect_journal.sql`),
+> SQLite auto-provisioned table, testkit `InMemoryJournal` + `WorkflowRun.sideEffect`,
+> and `AbstractSideEffectJournalContract`. Deferred follow-ups (`SideEffectResolutionOps`
+> lease-guarded admin levers, transactional step-row pairing, admin HTTP routes,
+> Micrometer gauge, `maxKeyAge`, `isOutcomeKnownFailed`) are tracked in Section 5.
 
 **The question:** *My step charges a credit card, sends an email, or calls a
 third-party payment API — how do I prevent crash recovery, timeouts, and retries
@@ -330,11 +334,11 @@ effects cleanly into two primitives with fundamentally different guarantees:
 | **Temporal Local Activity** | **No** (`MarkerRecorded` only when Workflow Task ends) | **Re-executes** even already-completed local activities | None (explicitly unsupported) | Must be short and idempotent |
 | **Restate `runBlock` / `ctx.run`** | Writes `RunCommandMessage`, awaits `ProposeRunCompletionAckMessage` | **Re-executes** closure if completion notification missing | None for external APIs (safe only for Restate-to-Restate calls) | `Restate.random().nextUUID()` + idempotent remote API, or Saga |
 | **DBOS `runStep`** | **No** (writes `operation_outputs` only *after* return) | **Re-executes** silently (no trace in `operation_outputs`) | None (`@Transaction` covers local SQL only) | Remote idempotency key for `@Step`; co-located DB for `@Transaction` |
-| **Suspendo proposed `sideEffect` (D12)** | **Yes** (`INTENT_RECORDED` + persisted key committed *before* call) | **`FAIL_WITH_MANUAL_RESOLUTION`** (default) or key-pinned `IDEMPOTENT_RETRY` | **Fail-closed at-most-once execution safety** (no silent double-effect) | Manual/reconciler resolution for unknown outcomes, or declare remote idempotency |
+| **Suspendo `sideEffect` (D12)** | **Yes** (`INTENT_RECORDED` + persisted key committed *before* call) | **`FAIL_WITH_MANUAL_RESOLUTION`** (default) or key-pinned `IDEMPOTENT_RETRY` | **Fail-closed at-most-once execution safety** (no silent double-effect) | Manual/reconciler resolution for unknown outcomes, or declare remote idempotency |
 
 ---
 
-## 3. Design proposal for Suspendo (D12)
+## 3. Shipped behavior (D12)
 
 ### Design goals and posture
 
@@ -360,10 +364,10 @@ effects cleanly into two primitives with fundamentally different guarantees:
    persisted `idempotencyKey`. Automatic re-execution (`IDEMPOTENT_RETRY`)
    requires an explicit opt-in at the call site where the author attests that
    the remote API honors the persisted key.
-4. **Preserve D3 and D9 invariants.** `StepStatus` stays `RUNNING` / `COMPLETED`
-   / `FAILED`; side-effect intent state lives in its own additive table
-   (`suspendo_side_effect_journal`), updated **in the same database transaction**
-   as `suspendo_step_journal` where the backend supports transactions.
+4. **Preserve D3, D5, and D9 invariants.** `StepStatus` stays `RUNNING` /
+   `COMPLETED` / `FAILED`, and `suspendo_step_journal` rows and lease rules are
+   untouched. Side-effect intent state lives in its own additive table
+   (`suspendo_side_effect_journal`).
 
 ### 3.1 Protocol capability (`suspendo-core`)
 
@@ -402,9 +406,7 @@ public interface SideEffectJournal {
 
     /**
      * Atomically inserts an [SideEffectStatus.INTENT_RECORDED] record for [ref] with
-     * [idempotencyKey] if no record exists yet, and returns the committed record —
-     * transactional with the paired `suspendo_step_journal` RUNNING/lease row where
-     * the backend supports it.
+     * [idempotencyKey] if no record exists yet, and returns the committed record.
      *
      * Return value distinguishes first-writer vs replay/race:
      * - `created = true`: this caller recorded the intent and may dispatch the external call.
@@ -414,15 +416,14 @@ public interface SideEffectJournal {
     public suspend fun recordIntent(ref: StepRef, idempotencyKey: String): IntentRegistration
 
     /**
-     * Guarded transition to [SideEffectStatus.COMPLETED] with [payload], transactional
-     * with `suspendo_step_journal` completion where supported. Terminal: an existing
+     * Guarded transition to [SideEffectStatus.COMPLETED] with [payload]. Terminal: an existing
      * `COMPLETED` record is never overwritten.
      */
     public suspend fun completeSideEffect(ref: StepRef, payload: String?)
 
     /**
-     * Records a known failure (used when the side effect is paused for manual resolution
-     * or explicitly resolved as failed). Leaves an existing `COMPLETED` record untouched.
+     * Records a definitively known failure for [ref] with [message]. Leaves an existing
+     * `COMPLETED` record untouched.
      */
     public suspend fun failSideEffect(ref: StepRef, message: String?)
 }
@@ -479,6 +480,16 @@ public class SideEffectOutcomeUnknownException(
     cause,
 )
 
+public class SideEffectFailedException(
+    public val workflowId: WorkflowId,
+    public val stepName: String,
+    public val idempotencyKey: String,
+    public val errorMessage: String? = null,
+) : SuspendoException(
+    "Side effect '$stepName' in workflow '$workflowId' (idempotencyKey='$idempotencyKey') " +
+        "is recorded as FAILED" + (errorMessage?.let { ": $it" } ?: ""),
+)
+
 // Member on WorkflowContext:
 public suspend fun sideEffect(
     name: String,
@@ -494,32 +505,28 @@ public suspend fun sideEffect(
 
 | State / Event | Behavior under `FAIL_WITH_MANUAL_RESOLUTION` (default) | Behavior under `IDEMPOTENT_RETRY` (opt-in) |
 |---|---|---|
-| **Invalid config (`retry.maxAttempts > 1`)** | Fails fast with `IllegalArgumentException` at call site (cannot both refuse retry and request retries) | Allowed; shares D8 backoff & attempt budget |
+| **Invalid config (`retry.maxAttempts > 1` or blank `idempotencyKey`)** | Fails fast with `IllegalArgumentException` at call site | Blank `idempotencyKey` throws `IllegalArgumentException`; `retry.maxAttempts > 1` allowed, shares D8 backoff & attempt budget |
 | **Duplicate `name` in same invocation** | Throws `DuplicateStepException` (shares `declaredStepNames` with `step`) | Throws `DuplicateStepException` |
 | **Backend lacks `SideEffectJournal`** | Fails fast with `UnsupportedOperationException` | Fails fast with `UnsupportedOperationException` |
 | **Replay finds `COMPLETED`** | Returns recorded `payload`; `block` never runs | Returns recorded `payload`; `block` never runs |
 | **No record yet (`recordIntent` returns `created = true`)** | Persists `INTENT_RECORDED` + `idempotencyKey`, runs `block(persistedKey)` | Persists `INTENT_RECORDED` + `idempotencyKey`, runs `block(persistedKey)` |
 | **`block` returns normally** | `completeSideEffect(ref, payload)` → `COMPLETED`; returns `payload` | `completeSideEffect(ref, payload)` → `COMPLETED`; returns `payload` |
-| **`block` throws exception** | Record stays **`INTENT_RECORDED`** (transport errors like `SocketTimeoutException` leave remote state unknown); marks paired step row paused/non-adoptable and throws `SideEffectOutcomeUnknownException(..., cause = ex)` | Journals D8 retry attempt, waits `delayFn`, retries `block(persistedKey)` with the **exact same `persistedKey`**; if exhausted, record stays `INTENT_RECORDED` and throws `StepRetriesExhaustedException` (or original error when `maxAttempts == 1`) |
-| **Per-step `timeout` fires (D11)** | Record stays **`INTENT_RECORDED`** (timeout does not un-happen the call); marks paired step row paused/non-adoptable and throws `SideEffectOutcomeUnknownException(..., cause = StepTimedOutException)` | Record stays `INTENT_RECORDED`; counts as D8/D11 attempt and retries with **same `persistedKey`** if attempts remain |
+| **`block` throws exception** | Record stays **`INTENT_RECORDED`** (transport errors like `SocketTimeoutException` leave remote state unknown) and throws `SideEffectOutcomeUnknownException(..., cause = ex)` | Record stays **`INTENT_RECORDED`**, waits `delayFn`, retries `block(persistedKey)` with the **exact same `persistedKey`**; if exhausted, throws `StepRetriesExhaustedException` (or original error when `maxAttempts == 1`) |
+| **Per-step `timeout` fires (D11)** | Record stays **`INTENT_RECORDED`** (timeout does not un-happen the call) and throws `SideEffectOutcomeUnknownException(..., cause = StepTimedOutException)` | Record stays **`INTENT_RECORDED`**; counts as D8/D11 attempt and retries with **same `persistedKey`** if attempts remain |
 | **External coroutine cancellation (D9)** | Propagates `CancellationException` immediately without touching `INTENT_RECORDED` (D9 minimal cancellation journaling) | Propagates `CancellationException` immediately without touching `INTENT_RECORDED` |
-| **Replay finds `INTENT_RECORDED` (`created = false`)** | **Never runs `block`**; marks paired step row paused/non-adoptable and throws `SideEffectOutcomeUnknownException` carrying `persistedKey` | Re-runs `block(persistedKey)` using the **persisted** `idempotencyKey` (up to `retry.maxAttempts`) |
-| **Replay finds `FAILED` (operator-resolved)** | Throws `SideEffectFailedException` (or re-runs only after explicit `allowRetry`) | Re-runs only after explicit `allowRetry` (or surfaces failure) |
+| **Replay finds `INTENT_RECORDED` (`created = false`)** | **Never runs `block`**; throws `SideEffectOutcomeUnknownException` carrying `persistedKey` | Re-runs `block(persistedKey)` using the **persisted** `idempotencyKey` (up to `retry.maxAttempts`) |
+| **Replay finds `FAILED`** | Throws `SideEffectFailedException` without running `block` | Throws `SideEffectFailedException` without running `block` |
 
-### 3.4 Preventing `PostgresWorker.claimNext` hot-loops + Resolution capability
+### 3.4 Storage schema and backend migrations
 
-A crucial operational detail in Suspendo's lease-recovery model
-([D5](design-notes.md#core-bets)): if a worker catches
-`SideEffectOutcomeUnknownException` on an unresolved `INTENT_RECORDED` row and
-leaves the paired `suspendo_step_journal` row `RUNNING` (or `FAILED` with
-`retryable = true`), `PostgresJournal.claimNext` would immediately re-claim the
-workflow in a tight loop once the lease expires.
-
-To prevent spin-loops cleanly without changing `StepStatus`:
-
-- **Additive table (`suspendo_side_effect_journal`):**
+Side-effect records live in their own additive table (`suspendo_side_effect_journal`),
+separate from `suspendo_step_journal` — no changes to `StepStatus`, step rows,
+or `PostgresJournal.claimNext` lease rules (so unresolved `INTENT_RECORDED` rows
+never cause `PostgresWorker.claimNext` hot-loops):
 
 ```sql
+-- Postgres: classpath resource db/V2__create_side_effect_journal.sql
+-- (SIDE_EFFECT_JOURNAL_DDL_RESOURCE)
 CREATE TABLE IF NOT EXISTS suspendo_side_effect_journal (
     workflow_id     text        NOT NULL,
     step_name       text        NOT NULL,
@@ -537,42 +544,38 @@ CREATE INDEX IF NOT EXISTS suspendo_side_effect_unknown
     WHERE status = 'INTENT_RECORDED';
 ```
 
-- **Transactional pairing on Postgres:** `recordIntent` inserts
-  `INTENT_RECORDED` into `suspendo_side_effect_journal` and marks/leases the
-  matching `suspendo_step_journal` row `RUNNING` **in one JDBC transaction**.
-  `completeSideEffect` marks both tables `COMPLETED` **in one JDBC transaction**.
-- **Stopping `claimNext` on unresolved unknown outcomes:** When
-  `FAIL_WITH_MANUAL_RESOLUTION` pauses a run on `INTENT_RECORDED`, the paired
-  `suspendo_step_journal` row is parked non-adoptably (`status = 'FAILED'`,
-  `retryable = false`, `error_message = 'side effect outcome unknown'`, lease
-  cleared — excluded from `claimNext` just like admin `kill`'s sentinel, while
-  the `suspendo_side_effect_journal` row remains `INTENT_RECORDED` in the
-  partial index for operator/reconciler discovery).
-- **Resolution capability (`SideEffectResolutionOps`, companion to `AdminWriteOps`):**
-  Once an operator or provider-specific reconciliation job queries the remote
-  API using `idempotency_key`, it calls one of three lease-guarded operations
-  (refusing live-leased runs with `AdminWriteResult.LIVE_LEASE`, matching
-  `AdminWriteOps` in [#32](https://github.com/suspendo-dev/suspendo/pull/32)):
-  1. `resolveCompleted(ref, payload)` — remote confirmed the effect *did*
-     happen; marks `suspendo_side_effect_journal` and `suspendo_step_journal`
-     `COMPLETED(payload)` so the next worker adoption resumes at the step *after*
-     the side effect.
-  2. `resolveFailed(ref, reason)` — remote confirmed the effect did *not* happen
-     and should stay aborted; marks `suspendo_side_effect_journal` `FAILED`.
-  3. `allowRetry(ref)` — remote confirmed the request never arrived (e.g., W2
-     crash before TCP send); deletes/resets the `INTENT_RECORDED` row and makes
-     the step adoptable again so the next replay executes cleanly.
+- **Postgres (`suspendo-postgres`):** ships `db/V2__create_side_effect_journal.sql`
+  (`SIDE_EFFECT_JOURNAL_DDL_RESOURCE`) as a classpath resource and **never
+  auto-migrates** — apply V2 after `V1__create_step_journal.sql` before invoking
+  `WorkflowContext.sideEffect`. `created_at` and `updated_at` are written strictly
+  by Postgres `now()`; `payload` is `jsonb` (normalized by Postgres, verified by
+  semantic JSON equality per [D13](design-notes.md#core-bets)).
+- **SQLite (`suspendo-sqlite`):** extends `db/V1__create_sqlite_journal.sql`
+  with `CREATE TABLE IF NOT EXISTS suspendo_side_effect_journal` and
+  `suspendo_side_effect_unknown`, auto-provisioned idempotently at construction;
+  timestamps are epoch milliseconds from the injected `Clock` and `payload` is
+  stored verbatim as `TEXT`.
+- **Testkit (`suspendo-test`):** `InMemoryJournal` implements `SideEffectJournal`,
+  `AbstractSideEffectJournalContract` pins all three backends, and
+  `WorkflowRun.sideEffect` exposes crash injection via `TestWorkflowEngine.simulateCrash()`.
+- **Out-of-band operator resolution:** query `suspendo_side_effect_unknown` for
+  unresolved `INTENT_RECORDED` rows, verify the remote API using `idempotency_key`,
+  and record the resolved verdict via `SideEffectJournal.completeSideEffect(ref, payload)`
+  or `SideEffectJournal.failSideEffect(ref, message)`. Lease-guarded
+  `SideEffectResolutionOps` (`allowRetry` + `AdminWriteResult.LIVE_LEASE`) and
+  transactional step-row pairing remain deferred to a follow-up slice (Section 5).
 
-### 3.5 What this design explicitly does NOT solve
+### 3.5 What this primitive explicitly does NOT solve
 
-Be clear about the boundary — this proposal manages the window, it does **not**
+Be clear about the boundary — `sideEffect` manages the window, it does **not**
 eliminate it:
 
 1. **Unknown-outcome timeouts and W3/W4 crashes still require external truth.**
    If the JVM dies mid-HTTP-call to a payment gateway, Suspendo cannot know
    whether the charge settled. Under `FAIL_WITH_MANUAL_RESOLUTION`, a human or a
    provider-specific reconciler must query the remote system using
-   `idempotencyKey` and call `resolveCompleted` / `allowRetry`.
+   `idempotencyKey` and record the resolved outcome via
+   `SideEffectJournal.completeSideEffect` / `failSideEffect`.
 2. **It does not make a non-idempotent remote API idempotent.** Passing
    `IDEMPOTENT_RETRY` for an SMTP mailer or an endpoint that ignores
    `persistedKey` will still duplicate the side effect on retry — `IDEMPOTENT_RETRY`
@@ -591,7 +594,8 @@ eliminate it:
 5. **It does not provide automated provider-specific reconciliation.** Querying
    Stripe's Charges API vs PayPal vs an internal ledger is provider-specific;
    Suspendo provides the durable `idempotencyKey`, the `suspendo_side_effect_unknown`
-   partial index, and the `SideEffectResolutionOps` levers.
+   partial index, and `SideEffectJournal` (`completeSideEffect` / `failSideEffect`)
+   for recording the resolved verdict.
 6. **It is not a local-database `@Transaction` primitive.** For mutations inside
    the *same* Postgres database as Suspendo's journal, DBOS-style co-located
    ACID transactions (sharing a JDBC `Connection` so application SQL and the
@@ -656,16 +660,15 @@ Here is what happens in every failure window after `"load-order"` is `COMPLETED`
 
 - **Journal state:** `("order-42", "charge-card", "order-42:charge-card", INTENT_RECORDED)`.
   Gateway never saw a request.
-- **Replay (Mode A — `FAIL_WITH_MANUAL_RESOLUTION`):** `recordIntent` returns
-  `created = false`, `status = INTENT_RECORDED`. Engine refuses to run the block
-  and throws `SideEffectOutcomeUnknownException("order-42", "charge-card",
-  "order-42:charge-card")`. Worker parks the run (no hot-loop). Operator checks
-  the gateway for `"order-42:charge-card"`, sees **no charge**, and calls
-  `allowRetry(StepRef("order-42", "charge-card"))`. Next worker adoption runs
-  the charge cleanly.
+- **Replay (Mode A — `FAIL_WITH_MANUAL_RESOLUTION`):** `lookupSideEffect` sees
+  `status = INTENT_RECORDED`. Engine refuses to run the block and throws
+  `SideEffectOutcomeUnknownException("order-42", "charge-card",
+  "order-42:charge-card")`. Operator checks the gateway for
+  `"order-42:charge-card"`, sees **no charge**, and resolves out-of-band
+  (e.g., clears the intent row or calls `failSideEffect`).
   *(False-positive pause — safe, never double-charged.)*
-- **Replay (Mode B — `IDEMPOTENT_RETRY`):** `recordIntent` returns
-  `created = false` with `persistedKey = "order-42:charge-card"`. Engine runs
+- **Replay (Mode B — `IDEMPOTENT_RETRY`):** `lookupSideEffect` sees
+  `INTENT_RECORDED` with `persistedKey = "order-42:charge-card"`. Engine runs
   `stripe.createCharge(..., idempotencyKey = "order-42:charge-card")`. Stripe
   has never seen the key, charges once, and engine commits `COMPLETED`.
 - **Outcome:** Charged **once** in both modes.
@@ -675,14 +678,14 @@ Here is what happens in every failure window after `"load-order"` is `COMPLETED`
 - **Journal state:** `("order-42", "charge-card", "order-42:charge-card", INTENT_RECORDED)`.
   The gateway **may or may not** have settled the charge.
 - **Mode A (`FAIL_WITH_MANUAL_RESOLUTION`):** `withTimeout(30.seconds)` cancels
-  the coroutine; the row stays `INTENT_RECORDED`, the paired step row is parked
-  non-adoptably, and the workflow surfaces `SideEffectOutcomeUnknownException`
-  with `cause = StepTimedOutException` and `idempotencyKey = "order-42:charge-card"`.
-  **No retry fires.** Operator queries the legacy gateway by reference
-  `"order-42:charge-card"`:
-  - If settled → calls `resolveCompleted(ref, receiptJson)`; workflow resumes
+  the coroutine; the row stays `INTENT_RECORDED`, and the workflow surfaces
+  `SideEffectOutcomeUnknownException` with `cause = StepTimedOutException` and
+  `idempotencyKey = "order-42:charge-card"`. **No retry fires.** Operator
+  queries the legacy gateway by reference `"order-42:charge-card"`:
+  - If settled → calls `completeSideEffect(ref, receiptJson)`; replay resumes
     straight to `"send-receipt"`.
-  - If not settled → calls `allowRetry(ref)` (or `resolveFailed(ref, ...)`).
+  - If not settled → calls `failSideEffect(ref, ...)` (or clears the row to
+    re-run).
 - **Mode B (`IDEMPOTENT_RETRY`):** Attempt 1 times out; engine waits backoff and
   retries with the **exact same `persistedKey = "order-42:charge-card"`**. If
   attempt 1 already settled on Stripe, Stripe returns the original charge
@@ -701,8 +704,8 @@ Here is what happens in every failure window after `"load-order"` is `COMPLETED`
 - **Mode A (`FAIL_WITH_MANUAL_RESOLUTION`):** Replay sees `INTENT_RECORDED`,
   **refuses to run `legacyGateway.charge` a second time**, and surfaces
   `SideEffectOutcomeUnknownException` with `"order-42:charge-card"`. Operator
-  verifies the settled charge and calls `resolveCompleted(ref, receiptJson)`.
-  Workflow resumes at `"send-receipt"`.
+  verifies the settled charge and calls `completeSideEffect(ref, receiptJson)`.
+  Next replay skips `"charge-card"` and resumes at `"send-receipt"`.
 - **Mode B (`IDEMPOTENT_RETRY`):** Replay re-sends `"order-42:charge-card"` to
   Stripe; Stripe returns the cached receipt from attempt 1 without charging a
   second time, and Suspendo commits `COMPLETED(receiptJson)`.
@@ -734,54 +737,34 @@ Here is what happens in every failure window after `"load-order"` is `COMPLETED`
 
 ---
 
-## 5. Minimal M-scope and phasing
+## 5. Shipped scope and deferred items
 
-Target sizing follows Suspendo's project rule (one small PR ≤ ~400 LOC per
-slice). Code implementation is gated on owner sign-off of D12.
+### Shipped in M4 ([#77](https://github.com/suspendo-dev/suspendo/issues/77))
 
-### Slice 1 — Core protocol + engine wiring + contract tests (~250 LOC; candidate for `0.2.0`)
+- **`suspendo-core`:** `SideEffectStatus`, `SideEffectRecord`, `IntentRegistration`,
+  `SideEffectJournal` (optional capability interface), `SideEffectRecoveryPolicy`
+  (`FAIL_WITH_MANUAL_RESOLUTION` default, `IDEMPOTENT_RETRY` opt-in),
+  `SideEffectOutcomeUnknownException`, `SideEffectFailedException`, and
+  `WorkflowContext.sideEffect(...)` covering W1–W5, D9 external cancellation,
+  and D11 per-step timeout.
+- **`suspendo-postgres`:** additive `db/V2__create_side_effect_journal.sql`
+  (`SIDE_EFFECT_JOURNAL_DDL_RESOURCE`, manual migration) and `SideEffectJournal`
+  implementation on `PostgresJournal`.
+- **`suspendo-sqlite`:** `suspendo_side_effect_journal` added to auto-provisioned
+  `db/V1__create_sqlite_journal.sql` and `SideEffectJournal` implementation on
+  `SqliteJournal`.
+- **`suspendo-test`:** `InMemoryJournal` implementing `SideEffectJournal`,
+  `AbstractSideEffectJournalContract` (D13 semantic JSON equality), and
+  `WorkflowRun.sideEffect` crash-injection support in `TestWorkflowEngine`.
 
-1. **`suspendo-core`:**
-   - `SideEffectStatus`, `SideEffectRecord`, `IntentRegistration`,
-     `SideEffectJournal` (optional capability interface — `AdminWriteOps` pattern).
-   - `SideEffectRecoveryPolicy` (`FAIL_WITH_MANUAL_RESOLUTION`,
-     `IDEMPOTENT_RETRY`) and `SideEffectOutcomeUnknownException : SuspendoException`.
-   - `WorkflowContext.sideEffect(...)` wiring: fail-fast
-     `UnsupportedOperationException` when `journal !is SideEffectJournal`,
-     fail-fast `require(...)` rejecting `FAIL_WITH_MANUAL_RESOLUTION` +
-     `retry.maxAttempts > 1`, `declaredStepNames` uniqueness check, persisted
-     `idempotencyKey` pass-through, D9 external cancellation leaves
-     `INTENT_RECORDED`, D11 per-step timeout leaves `INTENT_RECORDED` and applies
-     recovery policy.
-2. **`suspendo-test` + `suspendo-core` tests:**
-   - Implement `SideEffectJournal` on `InMemoryJournal`.
-   - Add `AbstractSideEffectJournalContract` in `suspendo-test` pinning atomic
-     `recordIntent` (first-writer `created = true`, replay/race `created = false`
-     preserving original key), terminal `completeSideEffect` (never overwrites
-     `COMPLETED`), and `failSideEffect`.
-   - Deterministic Kotest specs walking all five crash windows (W1–W5) plus D9
-     external cancellation and D11 timeout via injected crash hooks — zero
-     sleeps.
+### Explicitly deferred (follow-up slices)
 
-### Slice 2 — Postgres + SQLite backends + resolution ops (~300 LOC; `0.2.0` or `0.2.1`)
-
-1. **`suspendo-postgres` & `suspendo-sqlite`:**
-   - Additive DDL migration (`V2__create_side_effect_journal.sql` or `V3` if D10
-     lands first) with `suspendo_side_effect_journal` and partial index
-     `suspendo_side_effect_unknown`.
-   - Transactional `recordIntent` / `completeSideEffect` paired with
-     `suspendo_step_journal` in one JDBC transaction; `claimNext` exclusion for
-     paused unknown-outcome rows so `PostgresWorker` never hot-loops.
-   - `PostgresJournal` and `SqliteJournal` pass `AbstractSideEffectJournalContract`.
-2. **`SideEffectResolutionOps` (in `suspendo-core`, implemented by Postgres/SQLite):**
-   - `resolveCompleted(ref, payload)`, `resolveFailed(ref, reason)`, and
-     `allowRetry(ref)` with `AdminWriteResult.LIVE_LEASE` guard matching
-     `AdminWriteOps`.
-
-### Explicitly deferred (post-`0.2.0` / v2)
-
+- **`SideEffectResolutionOps` + transactional step-row pairing** — lease-guarded
+  `resolveCompleted` / `resolveFailed` / `allowRetry` (matching `AdminWriteOps`
+  with `AdminWriteResult.LIVE_LEASE`) and transactional pairing with
+  `suspendo_step_journal` rows.
 - **Admin HTTP routes** in `suspendo-ktor` / `suspendo-spring` to list
-  `INTENT_RECORDED` rows and invoke `SideEffectResolutionOps`.
+  `INTENT_RECORDED` rows and invoke resolution operations.
 - **Micrometer gauge** `suspendo.side_effect.unknown` in `suspendo-micrometer`.
 - **Remote key-TTL guard (`maxKeyAge: Duration?`)** — refuse `IDEMPOTENT_RETRY`
   if `clock.now() - record.createdAt > maxKeyAge` (e.g., 23 hours for Stripe API
@@ -794,21 +777,6 @@ slice). Code implementation is gated on owner sign-off of D12.
   committing application tables and journal rows in one Postgres transaction) —
   complementary pattern, separate design doc.
 - **Automated provider-specific reconciliation loops.**
-
-### Open decisions for owner sign-off
-
-1. **Default policy:** Confirm `FAIL_WITH_MANUAL_RESOLUTION` as the default
-   (fail-closed, at-most-once execution safety) with `IDEMPOTENT_RETRY` opt-in.
-2. **Release timing:** Land Slice 1 (core capability + `WorkflowContext.sideEffect`
-   + `InMemoryJournal` + contract spec) in `0.2.0`, or defer all implementation
-   slices to post-`0.2.0` (as tentatively noted in
-   [#48](https://github.com/suspendo-dev/suspendo/issues/48)) until D10 settles.
-3. **Exception handling under `FAIL_WITH_MANUAL_RESOLUTION` in Slice 1:** Treat
-   all thrown exceptions as `INTENT_RECORDED` (simplest, fail-closed) and defer
-   `isOutcomeKnownFailed` to a follow-up, or include the optional predicate from
-   day one?
-4. **Migration numbering with D10:** Whoever merges Postgres DDL first claims
-   `V2`; the second takes `V3`.
 
 ---
 
