@@ -4,7 +4,7 @@ site_description: >-
 site_url: https://suspendo-dev.github.io/suspendo-docs/
 repo_url: https://github.com/suspendo-dev/suspendo
 repo_name: suspendo-dev/suspendo
-copyright: Apache-2.0
+copyright: MIT
 
 exclude_docs: |
   announcement.md
