@@ -79,6 +79,11 @@ DST transitions follow `ZonedDateTime.of` honestly: nonexistent spring-forward w
 - **Deterministic workflow IDs:** Every claimed tick runs under `scheduleWorkflowId(scheduleId, scheduledAt)` — `schedule:<id>:<epochSecond>` — with a Postgres `ON CONFLICT DO NOTHING` guard on `suspendo_workflows`, ensuring competing workers never mint two runs for the same firing.
 - **Pause/delete never kill live runs:** Pausing (`PAUSED`) or deleting a schedule stops **future** ticks only; already-started workflow runs continue to completion ([D9](design-notes.md#core-bets)).
 
+### Backfill and trigger-on-demand
+
+- **Backfill:** `Suspendo.backfillSchedule(journal, scheduleId, from, to)` fires the deterministic workflow ids for every tick in the inclusive `[from, to]` window (also available as `ScheduleJournal.backfillSchedule` and `SchedulePoller.backfill`). Already-started/completed ticks are skipped by the same workflow-id guard the poller uses, so re-running a backfill is safe and racing workers cannot mint duplicates. Windows are bounded by `BackfillBounds` (default: 31 days, 1000 ticks — larger windows fail fast with `IllegalArgumentException` instead of silently looping).
+- **Trigger-on-demand:** `SchedulePoller.triggerNow(scheduleId)` (and the `POST {basePath}/schedules/{scheduleId}/trigger` admin route) claims and starts the next due tick immediately, respecting the schedule's overlap policy: under overlap `SKIP` a running tick yields `TriggerScheduleResult.OverlapSkipped` (`409 Conflict` over HTTP) and `nextDueAt` is untouched; a `PAUSED` or completed schedule yields `NotActive` (`409`), and an already-existing tick id yields `AlreadyTriggered` (`409`).
+
 ## Storage migrations
 
 - **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V3__create_schedules.sql` (`PostgresJournal.SCHEDULES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql`. Suspendo never auto-migrates Postgres.
@@ -121,13 +126,14 @@ You can also populate `specs += ...` and `handlers[id] = ...` directly inside `s
 
 ### Admin HTTP routes
 
-When `admin { ... }` is enabled alongside a `ScheduleJournal`-capable backend, Suspendo mounts three minimal operational routes under `{basePath}` (schedules remain code-declared — there is no create-over-HTTP or trigger-on-demand endpoint):
+When `admin { ... }` is enabled alongside a `ScheduleJournal`-capable backend, Suspendo mounts four minimal operational routes under `{basePath}` (schedules remain code-declared — there is no create-over-HTTP endpoint):
 
 | Route | `200` / `202` | `404` | `409` | `501` |
 |---|---|---|---|---|
 | `GET {basePath}/schedules` | `200` JSON array of schedule records | — | — | lacks `ScheduleJournal` |
 | `POST {basePath}/schedules/{scheduleId}/pause` | `202` transitioned to `PAUSED` | unknown id | not `ACTIVE` | lacks `ScheduleJournal` |
 | `POST {basePath}/schedules/{scheduleId}/resume` | `202` transitioned to `ACTIVE` | unknown id | not `PAUSED` | lacks `ScheduleJournal` |
+| `POST {basePath}/schedules/{scheduleId}/trigger` | `202` next due tick claimed and its handler launched (returns `workflowId` + `scheduledAt`) | unknown id | overlap `SKIP` with a running tick, schedule not `ACTIVE`, or the tick's workflow id already exists (e.g. pre-backfilled) | lacks `ScheduleJournal` |
 
 ## Wiring into Spring Boot
 
