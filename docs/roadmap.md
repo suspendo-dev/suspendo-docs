@@ -96,8 +96,8 @@ Mirrors the [M5 milestone](https://github.com/suspendo-dev/suspendo/milestone/5)
 Mirrors the [M6 milestone](https://github.com/suspendo-dev/suspendo/milestone/6)'s issues.
 
 - [x] Queues engine slice per D18 ([#97](https://github.com/suspendo-dev/suspendo/issues/97), PR [#99](https://github.com/suspendo-dev/suspendo/pull/99) — `QueueJournal` + V5 migration, `Suspendo.enqueue` with dedup, `QueueSpec` consumers on `QueuePoller`, deterministic `queue:<queueName>:<itemId>` workflow ids, per-queue `maxConcurrency` lease gate, FIFO SKIP LOCKED)
-- [ ] Ktor/Spring wiring + docs page for queues ([#100](https://github.com/suspendo-dev/suspendo/issues/100))
-- [ ] Queue-worker example — enqueue from one service, consume durably in another ([#101](https://github.com/suspendo-dev/suspendo/issues/101))
+- [x] Ktor/Spring wiring + docs page for queues ([#100](https://github.com/suspendo-dev/suspendo/issues/100), PR [#102](https://github.com/suspendo-dev/suspendo/pull/102) — Ktor `queues { }` block (fail-fast, drain-aware), Spring `SuspendoQueueSpecs` autoconfiguration with scan/lease properties, admin surface unchanged, [queues](queues.md) guide)
+- [x] Queue-worker example — enqueue from one service, consume durably in another ([#101](https://github.com/suspendo-dev/suspendo/issues/101), examples PR [#14](https://github.com/suspendo-dev/examples/pull/14) — [queue-worker](https://github.com/suspendo-dev/examples/tree/main/queue-worker): kill mid-job → restart → exactly-once completion + FIFO drain, dedup re-enqueue, live-verified)
 
 ## Beyond M3 (not scheduled)
 
