@@ -1,0 +1,161 @@
+# Durable queues
+
+> **Decoupled durable workflow dispatch with per-queue concurrency lease gates — enqueue from anywhere, consume with FIFO ordering and crash recovery.**
+
+Suspendo's durable queues ([D18](design-notes.md#core-bets)) let HTTP handlers, event listeners, or parent workflows hand off background work durably without unbounded fan-out and without running an external message broker. Producers persist typed items into `suspendo_queue_items` via `Suspendo.enqueue` (always accepting into `PENDING`, never rejecting producers), while workers declare `QueueSpec<T>` consumers on `QueuePoller` that claim items in FIFO order up to each queue's `maxConcurrency` lease gate and execute every item as a full durable `Suspendo.workflow` under a deterministic `queue:<queueName>:<itemId>` workflow ID.
+
+## Core API (`dev.suspendo.core`)
+
+```kotlin
+@JvmInline value class QueueItemId(val value: Long)
+
+fun queueWorkflowId(queueName: String, itemId: QueueItemId): WorkflowId =
+    WorkflowId("queue:$queueName:${itemId.value}")
+
+enum class QueueItemStatus { PENDING, RUNNING, COMPLETED, FAILED }
+
+sealed interface EnqueueResult {
+    val itemId: QueueItemId
+    val workflowId: WorkflowId
+    data class Accepted(override val itemId: QueueItemId, override val workflowId: WorkflowId) : EnqueueResult
+    data class Duplicate(override val itemId: QueueItemId, override val workflowId: WorkflowId) : EnqueueResult
+}
+
+// Producer — persists a PENDING item without executing the consumer inline
+suspend inline fun <reified T> Suspendo.enqueue(
+    journal: Journal,
+    queueName: String,
+    payload: T?,
+    deduplicationKey: String? = null,
+    codec: StepCodec = JsonStepCodec(),
+): EnqueueResult
+
+// Consumer spec — code-declared so the host owns the Kotlin handler lambda (D1/D18)
+inline fun <reified T> QueueSpec(
+    name: String,
+    maxConcurrency: Int,
+    codec: StepCodec = JsonStepCodec(),
+    noinline handler: suspend WorkflowContext.(T) -> Unit,
+): QueueSpec<T>
+
+// Poller loop — claims items up to maxConcurrency and runs each inside Suspendo.workflow
+class QueuePoller(
+    journal: Journal,
+    queues: List<QueueSpec<*>>,
+    workerId: String = "queue-worker-${UUID.randomUUID()}",
+    leaseDuration: Duration = Duration.ofSeconds(30),
+    clock: Clock = Clock.system,
+    scanInterval: Duration = Duration.ofMillis(200),
+) {
+    fun start(scope: CoroutineScope): Job
+    suspend fun pollOnce(): List<QueueItemRecord>
+    suspend fun <T> executeClaimed(spec: QueueSpec<T>, item: QueueItemRecord)
+}
+```
+
+`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `listQueueItems`, and `queueDepth`), while calling `Suspendo.enqueue` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
+
+## Semantics
+
+| Dimension | Rule |
+|---|---|
+| Ordering | **FIFO per queue**, ordered by monotonic `item_id ASC`. `claimNextItem` adopts expired-lease `RUNNING` rows before claiming the oldest `PENDING` row using `FOR UPDATE SKIP LOCKED` on Postgres (or `BEGIN IMMEDIATE` on SQLite). |
+| Concurrency lease gate | Each `QueueSpec` caps active in-flight work across **all** workers with `maxConcurrency`. `claimNextItem` atomically checks active `RUNNING` slots (`status = 'RUNNING' AND lease_until > now()`, database clock only) against `maxConcurrency` and returns `null` while the queue is saturated. |
+| Backpressure at dispatch | `Suspendo.enqueue` **always persists** a new `PENDING` item regardless of current queue depth or active concurrency — backpressure is enforced strictly when `QueuePoller` dispatches, never by rejecting producers. |
+| Deduplication | Passing a non-null `deduplicationKey` enforces uniqueness on `(queue_name, deduplication_key)` across all statuses: repeat calls return `EnqueueResult.Duplicate(itemId, workflowId)` carrying the existing item's identifiers without inserting a second row. `null` keys stay non-deduplicated. |
+| Deterministic workflow IDs | Every claimed item executes via `Suspendo.workflow` under `queueWorkflowId(queueName, itemId)` — `queue:<queueName>:<itemId>` — inheriting full step replay ([D2](design-notes.md#core-bets)), durable sleeps ([D4](design-notes.md#core-bets)), step retries ([D8](design-notes.md#core-bets)), per-step timeouts ([D11](design-notes.md#core-bets)), side effects ([D12](side-effects.md)), and signals ([D17](signals.md)). |
+| Payloads | Serialized via `StepCodec` (`JsonStepCodec` default, `@Serializable`, semantic JSON equality per [D13](design-notes.md#core-bets), Postgres `jsonb` / SQLite `TEXT`). |
+| Failed items | Step retries follow [D8](design-notes.md#core-bets) (`RetryPolicy` per step), and mid-run crashes are re-adopted once `leaseDuration` expires. If the consumer workflow exits with an unhandled failure, `QueuePoller` marks the queue item `QueueItemStatus.FAILED` (releasing its concurrency slot) and rethrows — no queue-level auto-retry or dead-letter table in 0.x; failed runs remain inspectable and replayable via `suspendo_workflows` and `AdminWriteOps.retry`. |
+
+## Storage migrations
+
+- **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V5__create_queue_items.sql` (`PostgresJournal.QUEUES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql` to create `suspendo_queue_items` and its partial indexes. Suspendo never auto-migrates Postgres.
+- **SQLite (`suspendo-sqlite`):** `suspendo_queue_items` is auto-provisioned in `SqliteJournal`'s bundled schema; no manual DDL step is needed.
+
+## Wiring into Ktor
+
+Enable the opt-in `queues { ... }` block on the [Ktor plugin](ktor-plugin.md). The plugin validates `QueueJournal` capability, positive durations, and unique queue names at install time, hosts `QueuePoller` on a dedicated supervised scope (isolating failing items so subsequent scans continue), starts polling on `ApplicationStarted`, cancels the poller on `ApplicationStopping` **before** workers drain, and cancels the scope on `ApplicationStopped`:
+
+```kotlin
+import dev.suspendo.core.EnqueueResult
+import dev.suspendo.core.QueueSpec
+import dev.suspendo.ktor.Suspendo
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import dev.suspendo.core.Suspendo as CoreSuspendo
+
+@Serializable
+data class InvoiceJob(val invoiceId: String, val customerEmail: String)
+
+// Inside Application.module()
+install(Suspendo) {
+    this.journal = journal
+    queues {
+        scanInterval = 200.milliseconds // default: 200 ms
+        leaseDuration = 30.seconds      // default: 30 s
+        specs += QueueSpec<InvoiceJob>(name = "invoices", maxConcurrency = 4) { job ->
+            val pdfUrl = step("render-pdf") { pdfService.render(job.invoiceId) }
+            step("email-invoice") { mailer.sendInvoice(job.customerEmail, pdfUrl!!); "sent" }
+        }
+    }
+}
+
+routing {
+    post("/invoices/{id}/send") {
+        val job = call.receive<InvoiceJob>()
+        val result = CoreSuspendo.enqueue(
+            journal = journal,
+            queueName = "invoices",
+            payload = job,
+            deduplicationKey = call.request.headers["Idempotency-Key"],
+        )
+        when (result) {
+            is EnqueueResult.Accepted, is EnqueueResult.Duplicate ->
+                call.respond(HttpStatusCode.Accepted, mapOf("workflowId" to result.workflowId.value))
+        }
+    }
+}
+```
+
+The running scan job is exposed at `application.attributes[SuspendoQueuePollerJobKey]`.
+
+## Wiring into Spring Boot
+
+In [Spring Boot](spring-integration.md), expose a `SuspendoQueueSpecs` bean listing your code-declared `QueueSpec` consumers. The starter autoconfigures a `QueuePoller` bean and hosts it inside `SuspendoLifecycle` (`SmartLifecycle`), cancelling the poller before workers drain:
+
+```kotlin
+@Configuration(proxyBeanMethods = false)
+class QueuesConfig {
+
+    @Bean
+    fun queueSpecs(pdfService: PdfService, mailer: Mailer): SuspendoQueueSpecs = SuspendoQueueSpecs(
+        listOf(
+            QueueSpec<InvoiceJob>(name = "invoices", maxConcurrency = 4) { job ->
+                val pdfUrl = step("render-pdf") { pdfService.render(job.invoiceId) }
+                step("email-invoice") { mailer.sendInvoice(job.customerEmail, pdfUrl!!); "sent" }
+            },
+        ),
+    )
+}
+```
+
+Producers in Spring services or controllers enqueue directly through `Suspendo.enqueue(journal, "invoices", job, deduplicationKey = idempotencyKey)`. Tune the scan interval and lease duration with two optional properties (defaults match `QueuePoller`: `200` ms and `30000` ms; absent `SuspendoQueueSpecs`, no `QueuePoller` bean is created):
+
+```yaml
+suspendo:
+  queues:
+    scan-interval-millis: 200
+    lease-duration-millis: 30000
+```
+
+Declaring your own `QueuePoller` `@Bean` overrides the autoconfigured bean (`@ConditionalOnMissingBean`) while still being started and stopped by `SuspendoLifecycle`.
+
+## Crash story: an item completes exactly once across a kill and restart
+
+Suppose an HTTP request calls `Suspendo.enqueue(journal, "invoices", InvoiceJob("inv-7", "ada@example.com"), deduplicationKey = "inv-7")`, persisting `item_id = 42` as `PENDING` with deterministic workflow ID `queue:invoices:42`. Worker A's `QueuePoller` checks active `RUNNING` slots for `"invoices"`, sees capacity under `maxConcurrency = 4`, claims item `42` with a 30-second lease, runs `step("render-pdf")` (journaled as `COMPLETED` under `queue:invoices:42`), and is killed with `SIGKILL` before `step("email-invoice")` finishes — leaving item `42` in `RUNNING` with a soon-to-expire lease. If the caller retries the HTTP request during the outage with the same `deduplicationKey = "inv-7"`, `Suspendo.enqueue` returns `EnqueueResult.Duplicate(QueueItemId(42), WorkflowId("queue:invoices:42"))` and inserts nothing. Once the 30-second lease expires (checked against database `now()`), the restarted pod (or sibling Worker B) re-adopts item `42` via `claimNextItem`, enters `Suspendo.workflow(WorkflowId("queue:invoices:42"), journal)`, skips the already-completed `render-pdf` step ([D2](design-notes.md#core-bets)), runs `email-invoice` once, and calls `completeItem(QueueItemId(42))` to transition the row to `COMPLETED` and release its concurrency slot.
