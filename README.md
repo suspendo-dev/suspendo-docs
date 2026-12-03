@@ -54,4 +54,4 @@ runs the same `mkdocs build --strict` gate — warnings fail the build.)
 
 ## License
 
-Apache-2.0, like the library.
+[MIT](LICENSE), like the library.
