@@ -98,7 +98,7 @@ class QueuePoller(
 
 ## Failure policy: retries, then `DEAD`
 
-Queue-level retries are opt-in per consumer through two `QueueSpec` parameters: `maxFailures` (default `0`) and `retryDelay` (default `1 s`; both validated — `maxFailures` may not be negative, `retryDelay` may not be negative). With the default `maxFailures = 0`, a consumer workflow that exits with an unhandled failure has its item marked `QueueItemStatus.FAILED` immediately — unchanged 0.4 behavior; the failure is rethrown so the scan aborts, and failed runs remain inspectable and replayable via `suspendo_workflows` and `AdminWriteOps.retry`.
+Queue-level retries are opt-in per consumer through two `QueueSpec` parameters: `maxFailures` (default `0`) and `retryDelay` (default `1 s`, a `java.time.Duration` — not `kotlin.time.Duration`; both validated — `maxFailures` may not be negative, `retryDelay` may not be negative). With the default `maxFailures = 0`, a consumer workflow that exits with an unhandled failure has its item marked `QueueItemStatus.FAILED` immediately — unchanged 0.4 behavior; the failure is rethrown so the scan aborts, and failed runs remain inspectable and replayable via `suspendo_workflows` and `AdminWriteOps.retry`.
 
 A positive cap opts the queue into retry-then-`DEAD` semantics: each failed execution increments the item's attempt counter and returns the item to `PENDING` via `QueueJournal.retryItem`, where it becomes claimable again once `retryDelay` has elapsed on the backend's own clock (Postgres gates the re-claim with `lease_until = now() + retryDelay`). The retried item keeps its FIFO position among newer items — it never jumps ahead of items enqueued before its failure — and because `QueuePoller` rethrows every failure, a retried item is re-claimed by a later scan, never hot-looped inside one.
 
@@ -111,7 +111,7 @@ QueueSpec<InvoiceJob>(
     name = "invoices",
     maxConcurrency = 4,
     maxFailures = 3,        // failed executions retry up to 3 times, then DEAD
-    retryDelay = 5.seconds, // each retry becomes claimable 5 s after its failure
+    retryDelay = Duration.ofSeconds(5), // java.time.Duration — each retry becomes claimable 5 s after its failure
 ) { job ->
     step("render-pdf") { pdfService.render(job.invoiceId) }
     step("email-invoice") { mailer.sendInvoice(job.customerEmail, pdfUrl!!); "sent" }
