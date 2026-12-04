@@ -117,16 +117,19 @@ Mirrors the [M8 milestone](https://github.com/suspendo-dev/suspendo/milestone/8)
 - [x] Update round-trip example — sendUpdate from HTTP, awaitUpdate in the workflow ([#115](https://github.com/suspendo-dev/suspendo/issues/115), examples PR [#16](https://github.com/suspendo-dev/examples/pull/16) — [update-roundtrip](https://github.com/suspendo-dev/examples/tree/main/update-roundtrip): question → pause → answer → both caller handle and workflow complete, kill mid-await → restart → still waiting, deadline → reject, live-verified)
 - [x] 0.5.0 release train — CHANGELOG flip, tag `v0.5.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.5.0); carries the queue failure policy, `enqueueAndAwait`, and updates-with-result (two additive migrations, V6 + V7)
 
-## M9 — retention, queue ops & reach (in progress)
+## M9 — retention, queue ops & reach (in progress — paused, 7 of 13 closed)
 
 Mirrors the [M9 milestone](https://github.com/suspendo-dev/suspendo/milestone/9)'s issues.
 
-Retention — the library never deletes anything today; the design notes already refer to a cleanup mechanism that does not exist:
+Retention — the library never deleted anything before M9; D20 settled the design and the engine is on `main` (unreleased), with three follow-ups open before it can be called done:
 
 - [x] D20 — journal retention & pruning design decision ([#118](https://github.com/suspendo-dev/suspendo/issues/118), [design notes](design-notes.md) — GO on an opt-in `RetentionOps` capability: terminal runs past a backend-clock cutoff pruned children-first in bounded per-run transactions (retry-vs-prune race settled by the in-transaction terminal re-check; pollers get typed pruned-row outcomes; V8 adds two indexes); never live runs, unknown-outcome side-effect intents, or schedules)
-- [ ] Retention engine slice per D20 ([#119](https://github.com/suspendo-dev/suspendo/issues/119) — `RetentionOps` capability on Postgres, SQLite, and the testkit, bounded batch prune, every safety invariant pinned by a contract spec)
+- [x] Retention engine slice per D20 ([#119](https://github.com/suspendo-dev/suspendo/issues/119), PR [#137](https://github.com/suspendo-dev/suspendo/pull/137) — `RetentionOps` with a dry-run count and a bounded prune, `Suspendo.prune` / `Suspendo.countPrunable`, V8 migration, Postgres and testkit implementations pinned by the shared contract incl. a real-Postgres retry-vs-prune race test; `QueueItemPrunedException` for a producer awaiting a pruned item. Split under the sizing rule into [#138](https://github.com/suspendo-dev/suspendo/issues/138) and [#139](https://github.com/suspendo-dev/suspendo/issues/139))
 - [ ] Retention wiring ([#120](https://github.com/suspendo-dev/suspendo/issues/120) — optional scheduled prune in the Ktor and Spring hosts, dry-run and prune admin routes, Micrometer counter)
 - [ ] Retention guide ([#121](https://github.com/suspendo-dev/suspendo/issues/121), `retention.md`)
+- [ ] `RetentionOps` on SQLite + the contract on a third backend ([#138](https://github.com/suspendo-dev/suspendo/issues/138) — split from #119; today SQLite fails fast)
+- [ ] Update-side poller contract ([#139](https://github.com/suspendo-dev/suspendo/issues/139) — split from #119; `UpdateHandle.reply` on a pruned reply row must raise a typed outcome instead of spinning to its timeout)
+- [ ] Serialize run start with prune ([#140](https://github.com/suspendo-dev/suspendo/issues/140) — found in review of #137, not yet reproduced: a terminal id re-invoked in the instant a prune truncates its run can continue on a partial journal; reproduce first, then decide the mechanism — **release blocker for 0.6.0**)
 
 Queue operator story — a `DEAD` item had no way back, and queues had no metrics or admin surface:
 
@@ -139,11 +142,12 @@ Reach:
 
 - [x] Publish `suspendo-test` as the 9th Maven Central artifact ([#125](https://github.com/suspendo-dev/suspendo/issues/125), PR [#132](https://github.com/suspendo-dev/suspendo/pull/132) — the testkit joins `publishedModules` with compile-scope Kotest bases and runtime-only internals, proven with a throwaway consumer; it reaches Maven Central with the 0.6.0 release)
 - [x] Announcement draft refresh — 0.5.0 ([#126](https://github.com/suspendo-dev/suspendo/issues/126), [announcement.md](announcement.md) — draft only, owner publishes; leads with the queue-worker crash story plus the update round-trip)
-- [ ] 0.6.0 release train
+- [ ] 0.6.0 release train — blocked until [#136](https://github.com/suspendo-dev/suspendo/issues/136), [#138](https://github.com/suspendo-dev/suspendo/issues/138), [#139](https://github.com/suspendo-dev/suspendo/issues/139) and [#140](https://github.com/suspendo-dev/suspendo/issues/140) land (or a limitation is explicitly accepted and documented); first release carrying retention, the queue operator surface, and `suspendo-test` as the 9th artifact
 
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
 
+- Public API consistency — duration types and typed step results ([#131](https://github.com/suspendo-dev/suspendo/issues/131), unsliced): the public API takes `kotlin.time.Duration` for workflow-side timeouts and `java.time.Duration` for `delayUntil`, `QueueSpec.retryDelay` and the poller intervals; `step` returns `String?`; the Micrometer binders throw two different exception types for a missing capability — needs a design note before slicing
 - Strict mode / deterministic replay — [D14](design-notes.md#core-bets) ([#67](https://github.com/suspendo-dev/suspendo/issues/67)): **no-go** on KSP/IR compiler plugins; optional `suspendo-detekt` static rule is the only realistic 0.x-era candidate
 - KMP evaluation (native workers) — [D15](design-notes.md#core-bets) ([#68](https://github.com/suspendo-dev/suspendo/issues/68)): **no-go for now** (JVM-first through 0.x; minimal `kotlin.time` + native SQLite slice documented if revisited)
