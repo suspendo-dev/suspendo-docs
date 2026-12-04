@@ -123,7 +123,7 @@ Mirrors the [M9 milestone](https://github.com/suspendo-dev/suspendo/milestone/9)
 
 Retention — the library never deletes anything today; the design notes already refer to a cleanup mechanism that does not exist:
 
-- [ ] D20 — journal retention & pruning design decision ([#118](https://github.com/suspendo-dev/suspendo/issues/118), [design notes](design-notes.md) — what is prunable (terminal runs past a cutoff, judged by the database clock), what is never pruned (live runs, unknown-outcome side-effect intents, schedules), the retry-vs-prune race, callers polling a pruned row, batch order and atomicity)
+- [x] D20 — journal retention & pruning design decision ([#118](https://github.com/suspendo-dev/suspendo/issues/118), [design notes](design-notes.md) — GO on an opt-in `RetentionOps` capability: terminal runs past a backend-clock cutoff pruned children-first in bounded per-run transactions (retry-vs-prune race settled by the in-transaction terminal re-check; pollers get typed pruned-row outcomes; V8 adds two indexes); never live runs, unknown-outcome side-effect intents, or schedules)
 - [ ] Retention engine slice per D20 ([#119](https://github.com/suspendo-dev/suspendo/issues/119) — `RetentionOps` capability on Postgres, SQLite, and the testkit, bounded batch prune, every safety invariant pinned by a contract spec)
 - [ ] Retention wiring ([#120](https://github.com/suspendo-dev/suspendo/issues/120) — optional scheduled prune in the Ktor and Spring hosts, dry-run and prune admin routes, Micrometer counter)
 - [ ] Retention guide ([#121](https://github.com/suspendo-dev/suspendo/issues/121), `retention.md`)
