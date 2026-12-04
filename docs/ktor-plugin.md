@@ -80,6 +80,10 @@ install(Suspendo) {
   and clears any expired lease so `claimNext` never adopts the run again.
   Completed steps are untouched.
 
+The same `admin { ... }` block also mounts the queue operator routes over
+`dev.suspendo.core.QueueJournal` (issue #124) — see the
+[queues guide's admin surface section](queues.md#admin-surface).
+
 Status codes:
 
 | Route | 200 / 202 | 404 | 409 | 501 |
@@ -88,6 +92,13 @@ Status codes:
 | `GET {basePath}/runs/{workflowId}` | `200` run summary | unknown id | — | lacks `RunListing` |
 | `POST {basePath}/runs/{workflowId}/retry` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
 | `POST {basePath}/runs/{workflowId}/kill` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
+| `GET {basePath}/queues` | `200` JSON array of registered queues with `depth` and `dead` counts | — | — | lacks `QueueJournal` |
+| `GET {basePath}/queues/{queueName}/items?status=&limit=` | `200` JSON array (`limit` default 50, capped 500) | unknown queue | — | lacks `QueueJournal` |
+| `POST {basePath}/queues/{queueName}/items/{itemId}/requeue` | `202` requeued | unknown item | not a requeueable terminal state (`FAILED`/`DEAD` only) | lacks `QueueJournal` |
+| `POST {basePath}/queues/{queueName}/items/{itemId}/dead-letter` | `202` dead-lettered | unknown item | item already terminal — `deadLetterItem` would be a no-op | lacks `QueueJournal` |
+
+The queue item routes additionally answer `400` for an invalid `itemId` path
+segment or an invalid `status` / `limit` query value.
 
 Enabling admin with a journal that does not implement `RunListing` fails fast
 at startup with a clear message. Write routes bind optionally to
