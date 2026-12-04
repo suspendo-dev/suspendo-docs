@@ -128,11 +128,12 @@ Retention — the library never deletes anything today; the design notes already
 - [ ] Retention wiring ([#120](https://github.com/suspendo-dev/suspendo/issues/120) — optional scheduled prune in the Ktor and Spring hosts, dry-run and prune admin routes, Micrometer counter)
 - [ ] Retention guide ([#121](https://github.com/suspendo-dev/suspendo/issues/121), `retention.md`)
 
-Queue operator story — a `DEAD` item had no way back, and queues have no metrics or admin surface:
+Queue operator story — a `DEAD` item had no way back, and queues had no metrics or admin surface:
 
 - [x] Queue operator ops — requeue `DEAD` / `FAILED` items + bounded item counts ([#122](https://github.com/suspendo-dev/suspendo/issues/122), PR [#130](https://github.com/suspendo-dev/suspendo/pull/130) — `QueueJournal.requeueItem` (`REQUEUED` / `NOT_FOUND` / `NOT_TERMINAL`) puts a terminal item back to `PENDING` at the FIFO tail with a fresh failure budget under the unchanged deterministic id, so the next claim resumes its journaled workflow; `countQueueItems` for bounded counts; pinned by the queue contract on all backends and three real-Postgres end-to-end tests)
-- [ ] Queue gauges — depth and dead-letter count per queue ([#123](https://github.com/suspendo-dev/suspendo/issues/123))
-- [ ] Queue admin routes — list queues and items, requeue, dead-letter ([#124](https://github.com/suspendo-dev/suspendo/issues/124))
+- [x] Queue gauges — depth and dead-letter count per queue ([#123](https://github.com/suspendo-dev/suspendo/issues/123), PR [#134](https://github.com/suspendo-dev/suspendo/pull/134) — `suspendo.queue.depth` / `suspendo.queue.dead` tagged by the registered `QueueSpec`s only, bound through the existing Ktor `metrics { }` and Spring Boot `suspendo.metrics.enabled` opt-ins)
+- [x] Queue admin routes — list queues and items, requeue, dead-letter ([#124](https://github.com/suspendo-dev/suspendo/issues/124), PR [#135](https://github.com/suspendo-dev/suspendo/pull/135) — `GET {basePath}/queues`, `GET …/queues/{queueName}/items`, `POST …/requeue`, `POST …/dead-letter` under the `admin { }` block)
+- [ ] Bound item listings in the database ([#136](https://github.com/suspendo-dev/suspendo/issues/136) — found in review of #135: the items route limits the response but not the query; `listQueueItems` gets an optional backend-applied `limit`; before 0.6.0)
 
 Reach:
 
