@@ -66,7 +66,7 @@ DBOS Java ships a Spring Boot starter, jOOQ/JDBI step factories, an admin server
 
 Stated plainly, as of 0.4.0:
 
-- **Synchronous updates with a result** — `sendSignal` is fire-and-forget; a caller cannot await a workflow's reply (Temporal's `@UpdateMethod`, DBOS's pattern around `recv`). Recorded as deferred in [D17](design-notes.md#core-bets).
+- **Synchronous updates with a result** — `sendSignal` is fire-and-forget; a caller cannot await a workflow's reply (Temporal's `@UpdateMethod`, DBOS's `set_event`/`get_event`). Designed as [D19](design-notes.md#core-bets) ([#105](https://github.com/suspendo-dev/suspendo/issues/105), [M7](roadmap.md#m7-updates-queue-polish-in-progress)) — but designed is not shipped: everything above says what 0.4.0 does today, and it stays true until the M7 engine slice lands.
 - **Queue polish** — durable queues ship FIFO with concurrency gates; priority, rate limiting, dead-letter queues, and `enqueueAndAwait` are recorded as deferred past 0.x in [D18](design-notes.md#core-bets).
 - **Versioning tooling** — append-only discipline plus a [proposed](workflow-versioning.md) schema-hash guardrail; Temporal's patching/worker-versioning and DBOS's patch/application-version machinery have no Suspendo equivalent (deferred to v2 in [D10](workflow-versioning.md)).
 - **Deterministic replay and strict mode** — recorded no-go ([D14](design-notes.md#core-bets)); only an optional detekt rule is a candidate.

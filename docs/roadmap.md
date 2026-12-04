@@ -100,6 +100,14 @@ Mirrors the [M6 milestone](https://github.com/suspendo-dev/suspendo/milestone/6)
 - [x] Queue-worker example — enqueue from one service, consume durably in another ([#101](https://github.com/suspendo-dev/suspendo/issues/101), examples PR [#14](https://github.com/suspendo-dev/examples/pull/14) — [queue-worker](https://github.com/suspendo-dev/examples/tree/main/queue-worker): kill mid-job → restart → exactly-once completion + FIFO drain, dedup re-enqueue, live-verified)
 - [x] 0.4.0 release train — CHANGELOG flip, tag `v0.4.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.4.0); first MIT-licensed release
 
+## M7 — updates & queue polish (in progress)
+
+Mirrors the [M7 milestone](https://github.com/suspendo-dev/suspendo/milestone/7)'s issues.
+
+- [ ] Updates-with-result design — D19 decision ([#105](https://github.com/suspendo-dev/suspendo/issues/105), [design notes](design-notes.md) — this PR)
+- [ ] Queue failure policy + `enqueueAndAwait` ([#106](https://github.com/suspendo-dev/suspendo/issues/106))
+- [ ] Announcement draft refresh — 0.4.0 queues + MIT (draft only, owner publishes) ([#107](https://github.com/suspendo-dev/suspendo/issues/107), [announcement.md](announcement.md))
+
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
