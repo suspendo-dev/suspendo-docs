@@ -134,6 +134,8 @@ routing {
 
 The reply polling needs no journal of its own: the endpoint is ordinary application code, so `reply` is a plain poll loop over the durable reply column every 500 ms until the answer lands or the 10 s bound passes.
 
+A reply row deleted under the operator's journal is not a timeout: if [D20](design-notes.md#core-bets) retention prunes the run while a caller is still polling `reply`, the poll's widened `UpdateJournal.lookupUpdateReply` answers `UpdateReplyLookup.Missing` — "vanished after seen", since the polled update provably existed when the handle was issued — and `reply` raises `UpdateReplyPrunedException(updateId)` immediately instead of spinning to its bound; a `null` return still means **timeout only** (the `enqueueAndAwaitOrNull` convention), while an update row that exists without a reply yet — `PENDING`, consumed-but-unanswered, or expired-unconsumed — keeps the poll waiting on `UpdateReplyLookup.Awaiting`.
+
 ## Semantics
 
 ### Delivery, deduplication, deadlines, and busy workflows
