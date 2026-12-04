@@ -82,7 +82,7 @@ Mirrors the [M4 milestone](https://github.com/suspendo-dev/suspendo/milestone/4)
 - [x] Approval-gate example — human-in-the-loop via signals ([#83](https://github.com/suspendo-dev/suspendo/issues/83), examples PR [#11](https://github.com/suspendo-dev/examples/pull/11) — [approval-gate](https://github.com/suspendo-dev/examples/tree/main/approval-gate): kill mid-await → restart → still WAITING → approve → COMPLETED, live-verified)
 - [x] 0.3.0 release train — CHANGELOG flip, tag `v0.3.0`, repo1 verified (all 8 artifacts incl. `suspendo-detekt`), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.3.0)
 
-## M5 — durable queues & resolution ops (done, unreleased — ships in 0.4.0)
+## M5 — durable queues & resolution ops (done, released in 0.4.0)
 
 Mirrors the [M5 milestone](https://github.com/suspendo-dev/suspendo/milestone/5)'s issues.
 
@@ -91,13 +91,14 @@ Mirrors the [M5 milestone](https://github.com/suspendo-dev/suspendo/milestone/5)
 - [x] D16 follow-up — schedule backfill + admin trigger-on-demand ([#93](https://github.com/suspendo-dev/suspendo/issues/93), PR [#96](https://github.com/suspendo-dev/suspendo/pull/96) — bounded `backfillSchedule` windows, admin `POST .../schedules/{scheduleId}/trigger`)
 - [x] Announcement draft refresh — 0.3.0 features (draft only, owner publishes) ([#94](https://github.com/suspendo-dev/suspendo/issues/94), [announcement.md](announcement.md))
 
-## M6 — durable queues (in progress)
+## M6 — durable queues (done, released in 0.4.0)
 
 Mirrors the [M6 milestone](https://github.com/suspendo-dev/suspendo/milestone/6)'s issues.
 
 - [x] Queues engine slice per D18 ([#97](https://github.com/suspendo-dev/suspendo/issues/97), PR [#99](https://github.com/suspendo-dev/suspendo/pull/99) — `QueueJournal` + V5 migration, `Suspendo.enqueue` with dedup, `QueueSpec` consumers on `QueuePoller`, deterministic `queue:<queueName>:<itemId>` workflow ids, per-queue `maxConcurrency` lease gate, FIFO SKIP LOCKED)
 - [x] Ktor/Spring wiring + docs page for queues ([#100](https://github.com/suspendo-dev/suspendo/issues/100), PR [#102](https://github.com/suspendo-dev/suspendo/pull/102) — Ktor `queues { }` block (fail-fast, drain-aware), Spring `SuspendoQueueSpecs` autoconfiguration with scan/lease properties, admin surface unchanged, [queues](queues.md) guide)
 - [x] Queue-worker example — enqueue from one service, consume durably in another ([#101](https://github.com/suspendo-dev/suspendo/issues/101), examples PR [#14](https://github.com/suspendo-dev/examples/pull/14) — [queue-worker](https://github.com/suspendo-dev/examples/tree/main/queue-worker): kill mid-job → restart → exactly-once completion + FIFO drain, dedup re-enqueue, live-verified)
+- [x] 0.4.0 release train — CHANGELOG flip, tag `v0.4.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.4.0); first MIT-licensed release
 
 ## Beyond M3 (not scheduled)
 
