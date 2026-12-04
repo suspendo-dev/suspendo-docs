@@ -172,6 +172,16 @@ QueueSpec<InvoiceJob>(
 }
 ```
 
+## Observability
+
+Two Micrometer gauges expose per-queue health when `suspendo-micrometer` is on the classpath and the host's [metrics opt-in](metrics.md) is enabled: `suspendo.queue.depth` counts `PENDING` items per queue — the value `queueDepth` returns, items waiting for a claim — and `suspendo.queue.dead` counts terminal `DEAD` items per queue (the dead-letter backlog [requeueItem](#requeueing-a-dead-item) operates on). Both carry a `queue` tag, use base unit `items`, and are poll-based: each scrape reads `QueueJournal.countQueueItems(queueName, status)`, so dead-lettering and requeueing move the values without push wiring.
+
+The tag domain is deliberately the registered `QueueSpec`s — the queues the host declared — never a `SELECT DISTINCT queue_name` over `suspendo_queue_items`, which would grow meter cardinality without bound. Queues with items in the journal but no declared spec are never metered, and a journal without the `QueueJournal` capability fails fast at binding instead of registering gauges that silently report zeros.
+
+- **Ktor:** enable both opt-ins on `install(Suspendo)` — `queues { ... }` declares the specs, `metrics { ... }` (with a `registry`) binds the journal gauges and, for the declared specs, the queue gauges.
+- **Spring Boot:** declare the `SuspendoQueueSpecs` bean and set `suspendo.metrics.enabled: true` — `SuspendoMetricsAutoConfiguration` registers a `SuspendoQueueMetrics` binder next to the journal gauges.
+- **Standalone:** call `SuspendoMetrics.queueGauges(journal, queues, meterRegistry)` or bind the `SuspendoQueueMetrics` `MeterBinder` yourself — see [Metrics: queue gauges](metrics.md#queue-gauges).
+
 ## Storage migrations
 
 - **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V5__create_queue_items.sql` (`PostgresJournal.QUEUES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql` to create `suspendo_queue_items` and its partial indexes, then `db/V6__queue_item_failure_policy.sql` (`PostgresJournal.QUEUE_FAILURE_POLICY_DDL_RESOURCE`) to add the `attempts` column, widen the status check with `DEAD`, and swap the pending-items index to `(queue_name, updated_at ASC, item_id ASC)` — V6 is required before using `maxFailures > 0` or the `retryItem` / `deadLetterItem` operations. Suspendo never auto-migrates Postgres.
