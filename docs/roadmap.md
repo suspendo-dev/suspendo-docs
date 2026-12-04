@@ -100,7 +100,7 @@ Mirrors the [M6 milestone](https://github.com/suspendo-dev/suspendo/milestone/6)
 - [x] Queue-worker example — enqueue from one service, consume durably in another ([#101](https://github.com/suspendo-dev/suspendo/issues/101), examples PR [#14](https://github.com/suspendo-dev/examples/pull/14) — [queue-worker](https://github.com/suspendo-dev/examples/tree/main/queue-worker): kill mid-job → restart → exactly-once completion + FIFO drain, dedup re-enqueue, live-verified)
 - [x] 0.4.0 release train — CHANGELOG flip, tag `v0.4.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.4.0); first MIT-licensed release
 
-## M7 — updates & queue polish (done, unreleased — ships in 0.5.0)
+## M7 — updates & queue polish (done, released in 0.5.0)
 
 Mirrors the [M7 milestone](https://github.com/suspendo-dev/suspendo/milestone/7)'s issues.
 
@@ -108,13 +108,37 @@ Mirrors the [M7 milestone](https://github.com/suspendo-dev/suspendo/milestone/7)
 - [x] Queue failure policy + `enqueueAndAwait` ([#106](https://github.com/suspendo-dev/suspendo/issues/106), PR [#110](https://github.com/suspendo-dev/suspendo/pull/110) — per-queue `maxFailures` retry cap → terminal DEAD state (attempt counter on the item row, workflow id unchanged so retries resume the journaled workflow), V6 migration; `enqueueAndAwait` split to [#108](https://github.com/suspendo-dev/suspendo/issues/108) and shipped via PR [#111](https://github.com/suspendo-dev/suspendo/pull/111) — caller polls item state, typed `QueueItemFailedException`/timeout outcomes)
 - [x] Announcement draft refresh — 0.4.0 queues + MIT (draft only, owner publishes) ([#107](https://github.com/suspendo-dev/suspendo/issues/107), [announcement.md](announcement.md))
 
-## M8 — updates-with-result (done, unreleased — ships in 0.5.0)
+## M8 — updates-with-result (done, released in 0.5.0)
 
 Mirrors the [M8 milestone](https://github.com/suspendo-dev/suspendo/milestone/8)'s issues.
 
 - [x] Updates engine slice per D19 ([#112](https://github.com/suspendo-dev/suspendo/issues/112), PR [#113](https://github.com/suspendo-dev/suspendo/pull/113) — `UpdateJournal` + V7 migration (reply columns on `suspendo_signal_waits`, `expires_at` on `suspendo_signals`), `awaitUpdate`/`replyUpdate` workflow-side, `sendUpdate` + `UpdateHandle.reply` polling producer-side, all five D19 hard parts tested with a real-Postgres e2e)
 - [x] Updates docs page + Ktor/Spring wiring notes ([#114](https://github.com/suspendo-dev/suspendo/issues/114), [updates](updates.md) — no new poller wiring needed: `SignalPoller` already wakes update waits)
 - [x] Update round-trip example — sendUpdate from HTTP, awaitUpdate in the workflow ([#115](https://github.com/suspendo-dev/suspendo/issues/115), examples PR [#16](https://github.com/suspendo-dev/examples/pull/16) — [update-roundtrip](https://github.com/suspendo-dev/examples/tree/main/update-roundtrip): question → pause → answer → both caller handle and workflow complete, kill mid-await → restart → still waiting, deadline → reject, live-verified)
+- [x] 0.5.0 release train — CHANGELOG flip, tag `v0.5.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.5.0); carries the queue failure policy, `enqueueAndAwait`, and updates-with-result (two additive migrations, V6 + V7)
+
+## M9 — retention, queue ops & reach (in progress)
+
+Mirrors the [M9 milestone](https://github.com/suspendo-dev/suspendo/milestone/9)'s issues.
+
+Retention — the library never deletes anything today; the design notes already refer to a cleanup mechanism that does not exist:
+
+- [ ] D20 — journal retention & pruning design decision ([#118](https://github.com/suspendo-dev/suspendo/issues/118), [design notes](design-notes.md) — what is prunable (terminal runs past a cutoff, judged by the database clock), what is never pruned (live runs, unknown-outcome side-effect intents, schedules), the retry-vs-prune race, callers polling a pruned row, batch order and atomicity)
+- [ ] Retention engine slice per D20 ([#119](https://github.com/suspendo-dev/suspendo/issues/119) — `RetentionOps` capability on Postgres, SQLite, and the testkit, bounded batch prune, every safety invariant pinned by a contract spec)
+- [ ] Retention wiring ([#120](https://github.com/suspendo-dev/suspendo/issues/120) — optional scheduled prune in the Ktor and Spring hosts, dry-run and prune admin routes, Micrometer counter)
+- [ ] Retention guide ([#121](https://github.com/suspendo-dev/suspendo/issues/121), `retention.md`)
+
+Queue operator story — a `DEAD` item has no way back and queues have no metrics or admin surface:
+
+- [ ] Queue operator ops — requeue `DEAD` / `FAILED` items + bounded item counts ([#122](https://github.com/suspendo-dev/suspendo/issues/122), D18 follow-up — the item resumes its journaled workflow under the unchanged deterministic id)
+- [ ] Queue gauges — depth and dead-letter count per queue ([#123](https://github.com/suspendo-dev/suspendo/issues/123))
+- [ ] Queue admin routes — list queues and items, requeue, dead-letter ([#124](https://github.com/suspendo-dev/suspendo/issues/124))
+
+Reach:
+
+- [ ] Publish `suspendo-test` as the 9th Maven Central artifact ([#125](https://github.com/suspendo-dev/suspendo/issues/125) — the docs advertise the testkit, but nobody outside the repository can depend on it today)
+- [ ] Announcement draft refresh — 0.5.0 ([#126](https://github.com/suspendo-dev/suspendo/issues/126), [announcement.md](announcement.md) — draft only, owner publishes)
+- [ ] 0.6.0 release train
 
 ## Beyond M3 (not scheduled)
 

@@ -8,7 +8,7 @@ context refresh and drain cleanly on context close — the same drain-aware
 semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape.
 
 !!! note "Released"
-    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.4.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.5.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 ## Plain Spring (no Boot)
 
@@ -39,7 +39,7 @@ Add the starter dependency — it pulls `suspendo-spring` (and
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.4.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.5.0")
 }
 ```
 
@@ -108,7 +108,7 @@ the starter does not force the jar:
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.4.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.5.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```
