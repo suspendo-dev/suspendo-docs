@@ -62,7 +62,7 @@ Runnable apps for each of these stories live in the [examples](https://github.co
 | `suspendo-spring` / `suspendo-spring-boot-starter` | Spring worker host, Boot autoconfiguration, health indicator |
 | `suspendo-micrometer` | Micrometer gauges |
 | `suspendo-detekt` | detekt rule set: flags non-deterministic calls in workflow bodies |
-| `suspendo-test` | testkit with virtual time and fault injection — ships in the library repository, not yet published to Maven Central |
+| `suspendo-test` | testkit with virtual time and fault injection — ships in 0.6.0 |
 
 ## Community
 
