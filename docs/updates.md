@@ -1,0 +1,196 @@
+# Updates
+
+> **Ask a running workflow a question and await its durable reply — `sendUpdate` in, `replyUpdate` out, the caller polls, and no coroutine parks anywhere.**
+
+Signals ([D17](design-notes.md#core-bets)) are fire-and-forget: `Suspendo.sendSignal` delivers an event into a workflow but returns nothing the sender can wait on, so a caller cannot *ask a running workflow a question* and read its answer. Updates ([D19](design-notes.md#core-bets)) are the question channel — workflow-side `awaitUpdate` / `awaitUpdateOrNull` consume a typed update exactly like `awaitSignal` consumes a signal, `replyUpdate` journals the answer onto the wait row, and producer-side `Suspendo.sendUpdate` returns an `UpdateHandle` whose `reply(timeout)` polls the durable reply column (the DBOS `get_event` pattern). Under the hood an update row **is** a signal row — same `PENDING`/`CONSUMED` lifecycle, same FIFO-per-name claim, same dedup index — so the yield machinery stays byte-for-byte untouched and `SignalPoller` wakes update waits exactly like signal waits.
+
+## Core API (`dev.suspendo.core`)
+
+```kotlin
+// Inside Suspendo.workflow(workflowId, journal) { ... }
+suspend inline fun <reified T> WorkflowContext.awaitUpdate(
+    name: String,
+    updateName: String = name,
+    codec: StepCodec = JsonStepCodec(),
+): T
+
+suspend inline fun <reified T> WorkflowContext.awaitUpdateOrNull(
+    name: String,
+    timeout: kotlin.time.Duration,
+    updateName: String = name,
+    codec: StepCodec = JsonStepCodec(),
+): T?
+
+// Journals the answer onto the wait row — exactly where an earlier awaitUpdate consumed
+suspend inline fun <reified T> WorkflowContext.replyUpdate(name: String, reply: T?)
+
+// External producer (HTTP endpoint, webhook handler, message consumer)
+suspend inline fun <reified T> Suspendo.sendUpdate(
+    journal: Journal,
+    workflowId: WorkflowId,
+    updateName: String,
+    payload: T?,
+    idempotencyKey: String? = null,
+    codec: StepCodec = JsonStepCodec(),
+    expiresAt: Instant? = null,
+): SendUpdateResult
+
+sealed interface SendUpdateResult {
+    data class Accepted(val updateId: Long, val handle: UpdateHandle) : SendUpdateResult
+    data class Duplicate(val updateId: Long, val handle: UpdateHandle) : SendUpdateResult
+    data class WorkflowAlreadyTerminal(val workflowId: WorkflowId) : SendUpdateResult
+}
+
+// Caller-side handle: polls the durable reply row — plain polling, never a caller-side yield
+class UpdateHandle(val updateId: Long) {
+    suspend fun <R> reply(
+        timeout: java.time.Duration,
+        pollInterval: java.time.Duration = Duration.ofMillis(500),
+        clock: Clock = Clock.system,
+        codec: StepCodec = JsonStepCodec(),
+    ): R?
+}
+```
+
+`UpdateJournal` is an optional backend capability extending `SignalJournal`, implemented by `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal`; calling `awaitUpdate`, `awaitUpdateOrNull`, `replyUpdate`, or `Suspendo.sendUpdate` on a journal without it fails fast with `UnsupportedOperationException`. Wait names (`name`) are unique per workflow invocation and shared with the `awaitSignal` registry — both wait kinds key the same D17 wait table, so registering the same name twice throws `DuplicateSignalWaitException`. Note the duration types: workflow-side waits take `kotlin.time.Duration`, the producer-side `reply` poll bound takes `java.time.Duration` with a `pollInterval` default of 500 ms.
+
+## A complete round trip
+
+A payment workflow pauses at a fraud review; a human analyst (or fraud service) posts the verdict to an HTTP endpoint, and the endpoint awaits the workflow's confirmation before responding:
+
+```kotlin
+import dev.suspendo.core.SendUpdateResult
+import dev.suspendo.core.WorkflowId
+import dev.suspendo.ktor.Suspendo
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import kotlinx.serialization.Serializable
+import java.time.Duration
+import java.time.Instant
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
+import dev.suspendo.core.Suspendo as CoreSuspendo
+
+@Serializable
+data class FraudVerdict(val approved: Boolean, val reviewer: String)
+
+@Serializable
+data class FraudAck(val captured: Boolean)
+
+suspend fun runPayment(journal: Journal, workflowId: WorkflowId) {
+    CoreSuspendo.workflow(workflowId, journal) {
+        step("hold-funds") { payments.hold(workflowId.value); "held" }
+        val verdict = awaitUpdateOrNull<FraudVerdict>("fraud-verdict", timeout = 1.days)
+        if (verdict == null) {
+            step("auto-decline") { payments.decline(workflowId.value); "declined" }
+        } else {
+            val ack = if (verdict.approved) {
+                FraudAck(captured = step("capture") { payments.capture(workflowId.value); true })
+            } else {
+                FraudAck(captured = false)
+            }
+            replyUpdate("fraud-verdict", ack)
+        }
+    }
+}
+
+// Inside Application.module()
+install(Suspendo) {
+    this.journal = journal
+    signals {
+        scanInterval = 5.seconds // wakes the update wait exactly like a signal wait
+        resume = { wait -> runPayment(journal, wait.ref.workflowId) }
+    }
+}
+
+routing {
+    post("/payments/{id}/fraud-verdict") {
+        val workflowId = WorkflowId(call.parameters["id"]!!)
+        val verdict = call.receive<FraudVerdict>()
+        val result = CoreSuspendo.sendUpdate(
+            journal = journal,
+            workflowId = workflowId,
+            updateName = "fraud-verdict",
+            payload = verdict,
+            idempotencyKey = call.request.headers["Idempotency-Key"],
+            expiresAt = Instant.now().plus(Duration.ofMinutes(5)),
+        )
+        when (result) {
+            is SendUpdateResult.WorkflowAlreadyTerminal ->
+                call.respond(HttpStatusCode.Conflict, "payment already finished")
+            else -> {
+                // Accepted and Duplicate both carry a handle onto the same update row
+                val ack = result.handle.reply<FraudAck>(timeout = Duration.ofSeconds(10))
+                if (ack != null) call.respond(HttpStatusCode.OK, ack)
+                else call.respond(HttpStatusCode.RequestTimeout, "workflow did not reply in time")
+            }
+        }
+    }
+}
+```
+
+The reply polling needs no journal of its own: the endpoint is ordinary application code, so `reply` is a plain poll loop over the durable reply column every 500 ms until the answer lands or the 10 s bound passes.
+
+## Semantics
+
+### Delivery, deduplication, deadlines, and busy workflows
+
+| Dimension | Rule |
+|---|---|
+| Update = signal row | An update is stored in the same `suspendo_signals` table with the same `PENDING`/`CONSUMED` lifecycle, FIFO per `(workflowId, updateName)` ordered by monotonic `update_id ASC`, and is consumed by the same wait state machine; only the reply columns on `suspendo_signal_waits` and `expires_at` on `suspendo_signals` are new ([D19](design-notes.md#core-bets)). |
+| Early updates (`PENDING`) | Updates arriving before the workflow reaches `awaitUpdate` persist as `PENDING` — never dropped, never executed at a random later point. `expiresAt` bounds how long an update may sit unconsumed: once the backend clock passes it the row is **terminal** — never consumed by a later wait and excluded from wakeup scans; `null` leaves it open-ended like a D17 signal. |
+| Deduplication | Passing a non-null `idempotencyKey` enforces uniqueness on `(workflowId, updateName, idempotencyKey)` across **both** `PENDING` and consumed rows: retries return `SendUpdateResult.Duplicate(originalUpdateId)` with a handle onto the **original** update — both callers read the same journaled reply. `null` keys stay at-least-once. |
+| Busy workflows (no busy rejection) | There is no Temporal-style pre-accept validator or busy rejection: an update sent while the run is mid-step **buffers** as `PENDING` until the run's next await point. The honest price is latency — an answer arrives when the run next awaits, never mid-step. Rejection happens only against terminal run headers (`SendUpdateResult.WorkflowAlreadyTerminal` for a `COMPLETED`/`FAILED` run — no orphaned row). |
+| Deadlines come in pairs | The caller-side `reply(timeout)` is a poll bound and returns `null` **only** on timeout; the workflow-side `awaitUpdateOrNull` pins `deadline = clock.now() + timeout` once and never shifts it on replay, journaling `TIMED_OUT` when it passes. Either half expiring does not move the other: a timed-out caller still lets the workflow consume and reply, and a timed-out workflow still lets a later caller poll the (never-written) reply. After `TIMED_OUT` no replyable wait exists at the name — a `replyUpdate` there fails fast with `IllegalStateException`. |
+| Payloads and replies | Serialized via `StepCodec` (`JsonStepCodec` default, `@Serializable`, semantic JSON equality per [D13](design-notes.md#core-bets), Postgres `jsonb` / SQLite `TEXT`). The reply is journaled on the wait row (`reply_payload` / `replied_at`) — **first reply wins**, and every replay of `replyUpdate` returns `ALREADY_REPLIED` and observes the same reply per [D2](design-notes.md#core-bets). A null reply decodes only into a nullable type; otherwise `PayloadDecodeException`. |
+
+### Two structural exclusions
+
+1. **Never call `UpdateHandle.reply` inside a workflow body.** A poll is not journaled, so a crash-replayed workflow would re-poll non-deterministically ([D1](design-notes.md#core-bets)/[D2](design-notes.md#core-bets)). Inside workflow code the result channel is `replyUpdate` writing the reply; the caller side is `reply` from outside the run.
+2. **Workflow-to-workflow request/response composes from two signals** (a request signal + a reply signal, [D17](design-notes.md#core-bets)) — not from a workflow polling another workflow's reply, which would keep both runs alive for the whole round trip. The same exclusion Temporal documents for updates.
+
+## Storage migrations
+
+- **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V7__update_replies.sql` (`PostgresJournal.UPDATE_REPLIES_DDL_RESOURCE`) after the earlier migrations (`V1`–`V6`; it only touches the V4 signal tables). It adds `reply_payload` / `replied_at` to `suspendo_signal_waits` and `expires_at` to `suspendo_signals` — signals written by `sendSignal` keep `expires_at NULL` and are unaffected. Suspendo never auto-migrates Postgres.
+- **SQLite (`suspendo-sqlite`):** The reply and expiry columns are auto-provisioned in `SqliteJournal`'s bundled schema; no manual DDL step is needed.
+
+## Wiring into Ktor
+
+Updates need **no new poller wiring**: an update wait is a signal wait, so the opt-in `signals { ... }` block on the [Ktor plugin](ktor-plugin.md) — the `SignalPoller` scan loop started on `ApplicationStarted` and stopped before worker drain — already wakes runs waiting on `awaitUpdate` (see the `signals { ... }` block in the round-trip above; the running job is exposed at `application.attributes[SuspendoSignalPollerJobKey]`). The producer side is just `Suspendo.sendUpdate` from a route, as shown above.
+
+## Wiring into Spring Boot
+
+The same holds in [Spring Boot](spring-integration.md): the autoconfigured `SignalPoller` (opted in with a `SuspendoSignalResumer` bean, hosted in `SuspendoLifecycle`) wakes update waits like signal waits — no new bean, no new property. External controllers send updates directly through `Suspendo.sendUpdate(journal, workflowId, updateName, payload, idempotencyKey)` and poll `UpdateHandle.reply`:
+
+```kotlin
+@RestController
+class FraudVerdictController(private val journal: Journal) {
+
+    @PostMapping("/payments/{id}/fraud-verdict")
+    suspend fun postVerdict(
+        @PathVariable id: String,
+        @RequestBody verdict: FraudVerdict,
+        @RequestHeader("Idempotency-Key") idempotencyKey: String?,
+    ): ResponseEntity<Any> {
+        val result = CoreSuspendo.sendUpdate(
+            journal = journal,
+            workflowId = WorkflowId(id),
+            updateName = "fraud-verdict",
+            payload = verdict,
+            idempotencyKey = idempotencyKey,
+            expiresAt = Instant.now().plus(Duration.ofMinutes(5)),
+        )
+        return when (result) {
+            is SendUpdateResult.WorkflowAlreadyTerminal -> ResponseEntity.status(409).build()
+            else -> {
+                val ack = result.handle.reply<FraudAck>(timeout = Duration.ofSeconds(10))
+                if (ack != null) ResponseEntity.ok(ack)
+                else ResponseEntity.status(408).build()
+            }
+        }
+    }
+}
+```

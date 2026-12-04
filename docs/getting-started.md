@@ -159,8 +159,9 @@ spec:
 
 - [Scheduled workflows](scheduled-workflows.md) — code-declared cron and one-shot schedules reconciled at startup, hosted in Ktor or Spring Boot
 - [Signals](signals.md) — durable external events (`awaitSignal` / `sendSignal`) for human-in-the-loop approvals, webhooks, and callbacks
+- [Updates](updates.md) — ask a running workflow a question and await its durable reply (`awaitUpdate` / `replyUpdate`, `Suspendo.sendUpdate` + `UpdateHandle.reply`), no new poller wiring
 - [Durable queues](queues.md) — FIFO durable workflow dispatch (`Suspendo.enqueue` / `QueueSpec`) with per-queue `maxConcurrency` lease gates, deduplication, and Ktor/Spring Boot hosting
-- [Design notes](design-notes.md) — the D1–D18 decisions behind the API
+- [Design notes](design-notes.md) — the D1–D19 decisions behind the API
 - [Testkit](testkit.md) — test the workflow above with virtual time and
   simulated crashes, no database and no real sleeps
 - [Examples](https://github.com/suspendo-dev/examples) — runnable apps
