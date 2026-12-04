@@ -24,6 +24,8 @@ Every meter follows Micrometer's lowercase dot-separated `suspendo.*` naming con
 | `suspendo.journal.steps` | Gauge | `steps` | Number of step rows stored in the Suspendo journal, grouped by status | `status` (`RUNNING`, `COMPLETED`, `FAILED`), plus any caller-supplied tags |
 | `suspendo.queue.depth` | Gauge | `items` | Number of `PENDING` queue items waiting in a Suspendo durable queue (what `QueueJournal.queueDepth` returns) | `queue`, plus any caller-supplied tags |
 | `suspendo.queue.dead` | Gauge | `items` | Number of `DEAD` (dead-lettered) queue items in a Suspendo durable queue | `queue`, plus any caller-supplied tags |
+| `suspendo.retention.prunable` | Gauge | `runs` | Number of terminal runs currently prunable — the `RetentionOps.countPrunable` dry run with the retention configured at bind time (D20) | plus any caller-supplied tags |
+| `suspendo.retention.pruned` | Counter | — | Rows deleted by retention pruning, incremented per completed prune batch from the honest `PruneResult` | `table` (`runs`, `steps`, `timers`, `signals`, `signal_waits`, `side_effects`, `queue_items`), plus any caller-supplied tags |
 
 The `status` tag carries the exact `dev.suspendo.core.StepStatus` enum values exposed by `StepStatusCounts`:
 
@@ -42,6 +44,14 @@ Optional extra `Iterable<Tag>` entries (for example `Tags.of("journal", "orders"
 The `queue` tag domain is deliberately the registered `QueueSpec`s — the queues the host declared (Ktor `queues { ... }` block, Spring `SuspendoQueueSpecs` bean, or the `queues` list passed to `SuspendoMetrics.queueGauges`). Queues present in the journal but never declared are never metered, so meter cardinality stays bounded by the host's declaration instead of growing with every queue name stored in `suspendo_queue_items`.
 
 A journal without the `QueueJournal` capability fails fast with `UnsupportedOperationException` at construction/binding time instead of registering gauges that would silently report zeros.
+
+## Retention meters
+
+`suspendo.retention.prunable` and `suspendo.retention.pruned` (issue [#120](https://github.com/suspendo-dev/suspendo/issues/120), design notes [D20](design-notes.md)) expose journal retention: the gauge is the operational dry run — `RetentionOps.countPrunable` polled with the retention configured at bind time on every scrape — and the counter accumulates what prune loops actually deleted, one series per journal table.
+
+The `table` tag domain is exactly the `PruneResult` counts: `runs` (terminal runs fully deleted), `steps`, `timers`, `signals`, `signal_waits`, `side_effects` (never counting `INTENT_RECORDED` intents, D12 — they are evidence awaiting resolution), and `queue_items`. All seven series are created at bind time at zero, so the tag domain is fully visible before the first prune; the counts are honest by construction — a `PruneResult` reports rows actually deleted, not candidates selected.
+
+The binder is `SuspendoRetentionMetrics(journal, retention)`; the retention has to be configured at bind time (there is no default retention, D20). The host's prune loop feeds the counter through `incrementPruned(result)` — the [Spring pruner](spring-integration.md#retention-scheduled-prune) wires this via a `SuspendoPruneListener` bean. The Ktor `retention { ... }` loop does not report to the counter yet; bind the binder yourself and call `incrementPruned` if you need the series there. A journal without the `RetentionOps` capability fails fast with `UnsupportedOperationException` at construction/binding time instead of registering meters that would silently report zeros, matching the queue gauges.
 
 ## Journal capability semantics
 
@@ -63,11 +73,17 @@ SuspendoMetrics.journalStatusCounts(journal, meterRegistry, Tags.of("journal", "
 // Queue gauges — one depth and one dead gauge per registered QueueSpec (issue #123)
 SuspendoMetrics.queueGauges(journal, queues, meterRegistry)
 
+// Retention meters — prunable gauge + table-tagged pruned counter (issue #120)
+SuspendoMetrics.retentionMetrics(journal, Duration.ofDays(30), meterRegistry)
+
 // Standard Micrometer MeterBinder
 val binder = SuspendoJournalMetrics(journal, Tags.of("journal", "orders"))
 binder.bindTo(meterRegistry)
 val queueBinder = SuspendoQueueMetrics(journal, queues, Tags.of("env", "prod"))
 queueBinder.bindTo(meterRegistry)
+val retentionBinder = SuspendoRetentionMetrics(journal, Duration.ofDays(30))
+retentionBinder.bindTo(meterRegistry)
+retentionBinder.incrementPruned(pruneResult) // per completed prune batch
 ```
 
 Re-binding the same journal and tags to the same `MeterRegistry` is idempotent.
@@ -108,7 +124,7 @@ suspendo:
     enabled: true
 ```
 
-When enabled and `suspendo-micrometer`, a `Journal` bean, and a `MeterRegistry` bean are all present, `SuspendoMetricsAutoConfiguration` registers a `SuspendoJournalMetrics` bean (`@ConditionalOnMissingBean`) and binds it to the `MeterRegistry`. When the application additionally declares a `SuspendoQueueSpecs` bean, a `SuspendoQueueMetrics` bean is registered as well (`@ConditionalOnMissingBean`) and binds the per-queue gauges for the declared specs — a journal lacking `QueueJournal` fails fast at startup in that case. Defining your own `SuspendoJournalMetrics` or `SuspendoQueueMetrics` bean (for example, to attach custom tags) overrides the autoconfigured one. When `suspendo.metrics.enabled` is unset or `false`, or when `suspendo-micrometer` or `MeterRegistry` is absent, the autoconfiguration backs off cleanly without error.
+When enabled and `suspendo-micrometer`, a `Journal` bean, and a `MeterRegistry` bean are all present, `SuspendoMetricsAutoConfiguration` registers a `SuspendoJournalMetrics` bean (`@ConditionalOnMissingBean`) and binds it to the `MeterRegistry`. When the application additionally declares a `SuspendoQueueSpecs` bean, a `SuspendoQueueMetrics` bean is registered as well (`@ConditionalOnMissingBean`) and binds the per-queue gauges for the declared specs — a journal lacking `QueueJournal` fails fast at startup in that case. With the [scheduled retention prune](spring-integration.md#retention-scheduled-prune) also enabled (`suspendo.retention.enabled: true`), a `SuspendoRetentionMetrics` bean (`@ConditionalOnMissingBean`) binds the retention meters with the pruner's configured retention, and a `SuspendoPruneListener` bean increments `suspendo.retention.pruned` from every prune batch the loop completes — a journal lacking `RetentionOps` fails fast at startup in that case. Defining your own `SuspendoJournalMetrics`, `SuspendoQueueMetrics`, or `SuspendoRetentionMetrics` bean (for example, to attach custom tags) overrides the autoconfigured one. When `suspendo.metrics.enabled` is unset or `false`, or when `suspendo-micrometer` or `MeterRegistry` is absent, the autoconfiguration backs off cleanly without error.
 
 Plain Spring users (without Boot) register and bind `SuspendoJournalMetrics` directly in their `@Configuration`:
 
