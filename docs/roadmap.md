@@ -105,7 +105,7 @@ Mirrors the [M6 milestone](https://github.com/suspendo-dev/suspendo/milestone/6)
 Mirrors the [M7 milestone](https://github.com/suspendo-dev/suspendo/milestone/7)'s issues.
 
 - [x] Updates-with-result design — D19 decision ([#105](https://github.com/suspendo-dev/suspendo/issues/105), [design notes](design-notes.md) — GO on a first-class update primitive over D17: `awaitUpdate`/`replyUpdate` + `sendUpdate` with a polled durable reply, V6 migration on the signal tables; caller-side yield rejected)
-- [ ] Queue failure policy + `enqueueAndAwait` ([#106](https://github.com/suspendo-dev/suspendo/issues/106))
+- [x] Queue failure policy + `enqueueAndAwait` ([#106](https://github.com/suspendo-dev/suspendo/issues/106), PR [#110](https://github.com/suspendo-dev/suspendo/pull/110) — per-queue `maxFailures` retry cap → terminal DEAD state (attempt counter on the item row, workflow id unchanged so retries resume the journaled workflow), V6 migration; `enqueueAndAwait` split to [#108](https://github.com/suspendo-dev/suspendo/issues/108))
 - [x] Announcement draft refresh — 0.4.0 queues + MIT (draft only, owner publishes) ([#107](https://github.com/suspendo-dev/suspendo/issues/107), [announcement.md](announcement.md))
 
 ## Beyond M3 (not scheduled)
