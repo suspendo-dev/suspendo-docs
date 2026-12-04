@@ -118,6 +118,47 @@ on your own cadence (endpoint, scheduler) and serialize
 `SuspendoHealth.State` (`up: Boolean`, `details: Map<String, String>`) as you
 like.
 
+## Retention: scheduled prune
+
+Suspendo never deletes journal history on its own (design notes, [D20](design-notes.md)) — the scheduled prune is the explicit opt-in that hosts the `SuspendoRetentionPruner` loop in `SuspendoPollers` / `SuspendoLifecycle`, exactly like the pollers (issue [#120](https://github.com/suspendo-dev/suspendo/issues/120)). It is disabled by default; with the properties absent nothing is scheduled.
+
+Under Spring Boot, set `suspendo.retention.enabled: true` plus the cutoff:
+
+```yaml
+suspendo:
+  retention:
+    enabled: true
+    retention-millis: 2592000000  # required when enabled — D20 fixes no default retention (30 days here)
+    batch-size: 100               # optional — default: 100 runs per prune call (DEFAULT_PRUNE_BATCH_SIZE)
+    prune-interval-millis: 300000 # optional — default: 300000 ms (5 minutes, matching the Ktor block)
+```
+
+| Property | Default | Meaning |
+|---|---|---|
+| `suspendo.retention.enabled` | `false` | enables the scheduled prune loop; absent or `false` → nothing is scheduled |
+| `suspendo.retention.retention-millis` | — (required when enabled) | the cutoff: a run whose header has been terminal (`COMPLETED` / `FAILED`) for longer than this is prunable, judged by the backend clock (D20) |
+| `suspendo.retention.batch-size` | `100` | upper bound on runs deleted per one `RetentionOps.prune` call; must be positive |
+| `suspendo.retention.prune-interval-millis` | `300000` | how often the loop scans for prunable runs; must be positive |
+
+Each tick repeats bounded prune calls while a batch pruned exactly `batch-size` runs — a backlog drains in bounded batches — capped at 100 batches per tick so one tick cannot loop forever on a giant backlog; the remainder waits for the next tick. A failing prune is logged and isolated — it never kills the loop and is retried on the next tick.
+
+Starting the context with the loop enabled but `retention-millis` absent or non-positive, a non-positive `batch-size` or `prune-interval-millis`, or a `Journal` bean that does not implement `dev.suspendo.core.RetentionOps` fails fast at startup with a clear message; [PostgresJournal](postgres-journal.md), [SqliteJournal](sqlite-journal.md), and the testkit `InMemoryJournal` implement it.
+
+The pruner starts with the context and its job is cancelled **before** the worker drain — the same safe shutdown order as the [Ktor `retention { ... }` block](ktor-plugin.md#retention-scheduled-prune): no prune ever runs against a draining context.
+
+Caveat, accepted explicitly by enabling the pruner: until run start is serialized with prune (issue [#140](https://github.com/suspendo-dev/suspendo/issues/140)), a terminal workflow id re-invoked directly — the queue requeue path, or user code re-running a failed id — can race a prune with a stale step snapshot and recreate a live run whose earlier steps are gone. Enable the scheduled prune only on deployments that never re-invoke a pruned workflow id, or accept that limitation deliberately; the manual `Suspendo.prune` carries the same caveat without the unattended timer.
+
+Plain Spring (no Boot) opts in by declaring the pruner bean itself — the
+`suspendoPollers` collection picks it up like any poller:
+
+```kotlin
+@Bean
+fun suspendoRetentionPruner(journal: Journal) =
+    SuspendoRetentionPruner(journal, retention = Duration.ofDays(30))
+```
+
+Every completed prune batch is reported to `SuspendoPruneListener` beans — the [Micrometer](metrics.md#retention-meters) `suspendo.retention.pruned` counter wires in there.
+
 ## Shutdown: what happens, in order
 
 `SuspendoLifecycle` is a `SmartLifecycle` with
