@@ -30,6 +30,33 @@ suspend inline fun <reified T> Suspendo.enqueue(
     codec: StepCodec = JsonStepCodec(),
 ): EnqueueResult
 
+// Producer-side wait — enqueues with enqueue's dedup semantics, then polls the item
+// row until it reaches a terminal state (issue #108)
+suspend inline fun <reified P, reified R> Suspendo.enqueueAndAwait(
+    journal: Journal,
+    queueName: String,
+    payload: P?,
+    resultStepName: String? = null,   // null → resultless wait (R = Unit)
+    deduplicationKey: String? = null,
+    codec: StepCodec = JsonStepCodec(),
+    pollInterval: Duration = Duration.ofMillis(500),
+    clock: Clock = Clock.system,
+): R?
+
+// Bounded wait — null only when the clock-gated timeout elapses without a terminal state;
+// FAILED / DEAD still surface as QueueItemFailedException
+suspend inline fun <reified P, reified R> Suspendo.enqueueAndAwaitOrNull(
+    journal: Journal,
+    queueName: String,
+    payload: P?,
+    timeout: Duration,
+    resultStepName: String? = null,
+    deduplicationKey: String? = null,
+    codec: StepCodec = JsonStepCodec(),
+    pollInterval: Duration = Duration.ofMillis(500),
+    clock: Clock = Clock.system,
+): R?
+
 // Consumer spec — code-declared so the host owns the Kotlin handler lambda (D1/D18)
 inline fun <reified T> QueueSpec(
     name: String,
@@ -55,7 +82,7 @@ class QueuePoller(
 }
 ```
 
-`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `retryItem`, `deadLetterItem`, `listQueueItems`, and `queueDepth`), while calling `Suspendo.enqueue` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
+`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `retryItem`, `deadLetterItem`, `getQueueItem`, `listQueueItems`, and `queueDepth`), while calling `Suspendo.enqueue` / `Suspendo.enqueueAndAwait` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
 
 ## Semantics
 
@@ -92,6 +119,41 @@ QueueSpec<InvoiceJob>(
 
 val dead = journal.listQueueItems("invoices", status = QueueItemStatus.DEAD)
 val depth = journal.queueDepth("invoices") // PENDING only — DEAD items excluded
+```
+
+## Waiting for an item's outcome: `enqueueAndAwait`
+
+`Suspendo.enqueueAndAwait` (issue [#108](https://github.com/suspendo-dev/suspendo/issues/108)) is the producer-side wait D18 deferred past 0.4: it enqueues with exactly [`Suspendo.enqueue`'s](#core-api-devsuspendocore) semantics — including `deduplicationKey`, where a `Duplicate` result **awaits the existing item** — and then suspends the caller until that item reaches a terminal state. Consumers that want to expose a result journal it via a durable step (`step(resultStepName) { ... }`) and pass `resultStepName`; the wait reads that step's `Completed` payload and decodes it with the D7 codec. Resultless waits use `R = Unit` and no `resultStepName`.
+
+The mechanism is deliberately **caller-side polling, not the signal/yield machinery** ([D17](signals.md)): `awaitSignal` suspends a *workflow invocation* — it ends the run and resumes by journal replay — while an `enqueueAndAwait` caller is ordinary application code (an HTTP handler, a test, a parent process) with no journal to replay. The wait re-reads `QueueJournal.getQueueItem(itemId)` every `pollInterval` (default `500 ms`) and measures its deadline on the injected `Clock` (never wall time), so a testkit `VirtualClock` drives timeouts without real sleeps. Because a poll is not journaled, **never call `enqueueAndAwait` inside a workflow body** — a crash-replayed workflow would re-poll non-deterministically ([D1](design-notes.md#core-bets)/[D2](design-notes.md#core-bets)); workflows compose with queues by enqueuing and moving on.
+
+Terminal outcomes surface in three shapes:
+
+| Outcome | `enqueueAndAwait` | `enqueueAndAwaitOrNull` |
+|---|---|---|
+| `COMPLETED` | returns the decoded result step payload (`null` when the step completed without a payload) | same |
+| `FAILED` (consumer failed with `maxFailures = 0`) or `DEAD` (past the cap) | throws `QueueItemFailedException` (`status`, `attempts`, `itemId`, `workflowId` on the exception) | still throws — `null` is reserved for timeouts |
+| timeout elapsed without a terminal state | — (unbounded wait) | returns `null` |
+
+The consumer's own exception does not cross the process boundary — the item row records only the status and the attempt counter — so a producer that needs the cause inspects the consumer workflow (`workflowId` on the exception) or the worker logs. A consumer crash under a failure policy is **not** a producer outcome: the item returns to `PENDING` and the wait keeps polling until the item eventually completes or dead-letters per the [failure policy](#failure-policy-retries-then-dead).
+
+```kotlin
+// Producer side (e.g. an HTTP handler)
+val receipt: Receipt? = Suspendo.enqueueAndAwait<InvoiceJob, Receipt>(
+    journal,
+    "invoices",
+    InvoiceJob(invoiceId = 42),
+    resultStepName = "receipt",
+    deduplicationKey = "invoice-42", // concurrent producers all await one item
+)
+
+// Consumer side — the handler journals the result under the agreed step name
+QueueSpec<InvoiceJob>(
+    name = "invoices",
+    maxConcurrency = 4,
+) { job ->
+    step("receipt") { codec.encode(receiptService.render(job), serializer<Receipt>()) }
+}
 ```
 
 ## Storage migrations
