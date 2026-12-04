@@ -12,7 +12,7 @@ Suspendo's durable queues ([D18](design-notes.md#core-bets)) let HTTP handlers, 
 fun queueWorkflowId(queueName: String, itemId: QueueItemId): WorkflowId =
     WorkflowId("queue:$queueName:${itemId.value}")
 
-enum class QueueItemStatus { PENDING, RUNNING, COMPLETED, FAILED }
+enum class QueueItemStatus { PENDING, RUNNING, COMPLETED, FAILED, DEAD }
 
 sealed interface EnqueueResult {
     val itemId: QueueItemId
@@ -34,6 +34,8 @@ suspend inline fun <reified T> Suspendo.enqueue(
 inline fun <reified T> QueueSpec(
     name: String,
     maxConcurrency: Int,
+    maxFailures: Int = 0,
+    retryDelay: Duration = Duration.ofSeconds(1),
     codec: StepCodec = JsonStepCodec(),
     noinline handler: suspend WorkflowContext.(T) -> Unit,
 ): QueueSpec<T>
@@ -53,7 +55,7 @@ class QueuePoller(
 }
 ```
 
-`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `listQueueItems`, and `queueDepth`), while calling `Suspendo.enqueue` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
+`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `retryItem`, `deadLetterItem`, `listQueueItems`, and `queueDepth`), while calling `Suspendo.enqueue` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
 
 ## Semantics
 
@@ -65,12 +67,37 @@ class QueuePoller(
 | Deduplication | Passing a non-null `deduplicationKey` enforces uniqueness on `(queue_name, deduplication_key)` across all statuses: repeat calls return `EnqueueResult.Duplicate(itemId, workflowId)` carrying the existing item's identifiers without inserting a second row. `null` keys stay non-deduplicated. |
 | Deterministic workflow IDs | Every claimed item executes via `Suspendo.workflow` under `queueWorkflowId(queueName, itemId)` — `queue:<queueName>:<itemId>` — inheriting full step replay ([D2](design-notes.md#core-bets)), durable sleeps ([D4](design-notes.md#core-bets)), step retries ([D8](design-notes.md#core-bets)), per-step timeouts ([D11](design-notes.md#core-bets)), side effects ([D12](side-effects.md)), and signals ([D17](signals.md)). |
 | Payloads | Serialized via `StepCodec` (`JsonStepCodec` default, `@Serializable`, semantic JSON equality per [D13](design-notes.md#core-bets), Postgres `jsonb` / SQLite `TEXT`). |
-| Failed items | Step retries follow [D8](design-notes.md#core-bets) (`RetryPolicy` per step), and mid-run crashes are re-adopted once `leaseDuration` expires. If the consumer workflow exits with an unhandled failure, `QueuePoller` marks the queue item `QueueItemStatus.FAILED` (releasing its concurrency slot) and rethrows — no queue-level auto-retry or dead-letter table in 0.x; failed runs remain inspectable and replayable via `suspendo_workflows` and `AdminWriteOps.retry`. |
+| Failed items | Step retries follow [D8](design-notes.md#core-bets) (`RetryPolicy` per step), and mid-run crashes are re-adopted once `leaseDuration` expires. If the consumer workflow exits with an unhandled failure, `QueuePoller` journals the failure-policy outcome and rethrows — with the default `maxFailures = 0` the item is marked `QueueItemStatus.FAILED` immediately (releasing its concurrency slot), and under a positive cap it retries then dead-letters per the [failure policy](#failure-policy-retries-then-dead) below. |
+
+## Failure policy: retries, then `DEAD`
+
+Queue-level retries are opt-in per consumer through two `QueueSpec` parameters: `maxFailures` (default `0`) and `retryDelay` (default `1 s`; both validated — `maxFailures` may not be negative, `retryDelay` may not be negative). With the default `maxFailures = 0`, a consumer workflow that exits with an unhandled failure has its item marked `QueueItemStatus.FAILED` immediately — unchanged 0.4 behavior; the failure is rethrown so the scan aborts, and failed runs remain inspectable and replayable via `suspendo_workflows` and `AdminWriteOps.retry`.
+
+A positive cap opts the queue into retry-then-`DEAD` semantics: each failed execution increments the item's attempt counter and returns the item to `PENDING` via `QueueJournal.retryItem`, where it becomes claimable again once `retryDelay` has elapsed on the backend's own clock (Postgres gates the re-claim with `lease_until = now() + retryDelay`). The retried item keeps its FIFO position among newer items — it never jumps ahead of items enqueued before its failure — and because `QueuePoller` rethrows every failure, a retried item is re-claimed by a later scan, never hot-looped inside one.
+
+The workflow ID never changes across retries. Attempts live on the item row (`QueueItemRecord.attempts`) — the deterministic `queue:<queueName>:<itemId>` ID never encodes the attempt — so a retried item **resumes its journaled workflow**: completed steps are skipped, not re-run ([D2](design-notes.md#core-bets)).
+
+Once attempts exceed `maxFailures`, `QueuePoller` dead-letters the item via `QueueJournal.deadLetterItem` into the terminal `QueueItemStatus.DEAD` state: the item releases its concurrency slot, is never claimed again, and is excluded from `queueDepth` (which counts `PENDING` items only). `DEAD` items stay inspectable via `listQueueItems(queueName, status = QueueItemStatus.DEAD)` — `DEAD` is the dead-letter equivalent for now; a dead-letter external transport remains deferred past 0.x ([D18](design-notes.md#core-bets)). Both operations are also usable directly: `deadLetterItem` explicitly dead-letters a stuck item, `retryItem` is a no-op unless the item is currently `RUNNING`, and `deadLetterItem` is a no-op once the item is already `COMPLETED`, `FAILED`, or `DEAD`.
+
+```kotlin
+QueueSpec<InvoiceJob>(
+    name = "invoices",
+    maxConcurrency = 4,
+    maxFailures = 3,        // failed executions retry up to 3 times, then DEAD
+    retryDelay = 5.seconds, // each retry becomes claimable 5 s after its failure
+) { job ->
+    step("render-pdf") { pdfService.render(job.invoiceId) }
+    step("email-invoice") { mailer.sendInvoice(job.customerEmail, pdfUrl!!); "sent" }
+}
+
+val dead = journal.listQueueItems("invoices", status = QueueItemStatus.DEAD)
+val depth = journal.queueDepth("invoices") // PENDING only — DEAD items excluded
+```
 
 ## Storage migrations
 
-- **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V5__create_queue_items.sql` (`PostgresJournal.QUEUES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql` to create `suspendo_queue_items` and its partial indexes. Suspendo never auto-migrates Postgres.
-- **SQLite (`suspendo-sqlite`):** `suspendo_queue_items` is auto-provisioned in `SqliteJournal`'s bundled schema; no manual DDL step is needed.
+- **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V5__create_queue_items.sql` (`PostgresJournal.QUEUES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql` to create `suspendo_queue_items` and its partial indexes, then `db/V6__queue_item_failure_policy.sql` (`PostgresJournal.QUEUE_FAILURE_POLICY_DDL_RESOURCE`) to add the `attempts` column, widen the status check with `DEAD`, and swap the pending-items index to `(queue_name, updated_at ASC, item_id ASC)` — V6 is required before using `maxFailures > 0` or the `retryItem` / `deadLetterItem` operations. Suspendo never auto-migrates Postgres.
+- **SQLite (`suspendo-sqlite`):** `suspendo_queue_items` is auto-provisioned in `SqliteJournal`'s bundled schema at the final shape; journals provisioned before the failure policy are rebuilt in place on open (the pre-policy table is renamed, recreated with the `attempts` column and the `DEAD` status arm, copied row by row with `attempts = 0`, and dropped). No manual DDL step is needed.
 
 ## Wiring into Ktor
 
