@@ -100,13 +100,21 @@ Mirrors the [M6 milestone](https://github.com/suspendo-dev/suspendo/milestone/6)
 - [x] Queue-worker example — enqueue from one service, consume durably in another ([#101](https://github.com/suspendo-dev/suspendo/issues/101), examples PR [#14](https://github.com/suspendo-dev/examples/pull/14) — [queue-worker](https://github.com/suspendo-dev/examples/tree/main/queue-worker): kill mid-job → restart → exactly-once completion + FIFO drain, dedup re-enqueue, live-verified)
 - [x] 0.4.0 release train — CHANGELOG flip, tag `v0.4.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.4.0); first MIT-licensed release
 
-## M7 — updates & queue polish (in progress)
+## M7 — updates & queue polish (done, unreleased — ships in 0.5.0)
 
 Mirrors the [M7 milestone](https://github.com/suspendo-dev/suspendo/milestone/7)'s issues.
 
 - [x] Updates-with-result design — D19 decision ([#105](https://github.com/suspendo-dev/suspendo/issues/105), [design notes](design-notes.md) — GO on a first-class update primitive over D17: `awaitUpdate`/`replyUpdate` + `sendUpdate` with a polled durable reply, V7 migration on the signal tables (V6 went to the queue failure policy); caller-side yield rejected)
 - [x] Queue failure policy + `enqueueAndAwait` ([#106](https://github.com/suspendo-dev/suspendo/issues/106), PR [#110](https://github.com/suspendo-dev/suspendo/pull/110) — per-queue `maxFailures` retry cap → terminal DEAD state (attempt counter on the item row, workflow id unchanged so retries resume the journaled workflow), V6 migration; `enqueueAndAwait` split to [#108](https://github.com/suspendo-dev/suspendo/issues/108) and shipped via PR [#111](https://github.com/suspendo-dev/suspendo/pull/111) — caller polls item state, typed `QueueItemFailedException`/timeout outcomes)
 - [x] Announcement draft refresh — 0.4.0 queues + MIT (draft only, owner publishes) ([#107](https://github.com/suspendo-dev/suspendo/issues/107), [announcement.md](announcement.md))
+
+## M8 — updates-with-result (in progress)
+
+Mirrors the [M8 milestone](https://github.com/suspendo-dev/suspendo/milestone/8)'s issues.
+
+- [x] Updates engine slice per D19 ([#112](https://github.com/suspendo-dev/suspendo/issues/112), PR [#113](https://github.com/suspendo-dev/suspendo/pull/113) — `UpdateJournal` + V7 migration (reply columns on `suspendo_signal_waits`, `expires_at` on `suspendo_signals`), `awaitUpdate`/`replyUpdate` workflow-side, `sendUpdate` + `UpdateHandle.reply` polling producer-side, all five D19 hard parts tested with a real-Postgres e2e)
+- [ ] Updates docs page + Ktor/Spring wiring notes ([#114](https://github.com/suspendo-dev/suspendo/issues/114))
+- [ ] Update round-trip example — sendUpdate from HTTP, awaitUpdate in the workflow ([#115](https://github.com/suspendo-dev/suspendo/issues/115))
 
 ## Beyond M3 (not scheduled)
 
