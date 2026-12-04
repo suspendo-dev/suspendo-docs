@@ -2,14 +2,14 @@
 
 The `suspendo-micrometer` module binds Suspendo's journals to [Micrometer](https://micrometer.io) using the `suspendo.*` meter naming convention.
 
-!!! note "Publishing in 0.2.0"
-    `suspendo-micrometer` becomes the 7th published Maven Central artifact in `0.2.0` (`io.github.suspendo-dev:suspendo-micrometer`). Until `0.2.0` is released, publish library `main` into your local Maven repository (`./gradlew publishToMavenLocal` in a [suspendo](https://github.com/suspendo-dev/suspendo) checkout) and depend on `0.2.0-SNAPSHOT` — see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+!!! note "On Maven Central"
+    `suspendo-micrometer` has been a published Maven Central artifact (`io.github.suspendo-dev:suspendo-micrometer`) since `0.2.0`. Building against unreleased library `main` instead? See [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 ## Dependency
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-micrometer:0.2.0-SNAPSHOT")
+    implementation("io.github.suspendo-dev:suspendo-micrometer:0.5.0")
 }
 ```
 
@@ -81,8 +81,8 @@ To enable auto-binding in Spring Boot, add `suspendo-micrometer` alongside a `Me
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.2.0-SNAPSHOT")
-    implementation("io.github.suspendo-dev:suspendo-micrometer:0.2.0-SNAPSHOT")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.5.0")
+    implementation("io.github.suspendo-dev:suspendo-micrometer:0.5.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```

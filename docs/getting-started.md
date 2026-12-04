@@ -2,8 +2,8 @@
 
 > From zero to a durable workflow running on your machine.
 
-!!! note "0.4.0 on Maven Central"
-    Suspendo 0.4.0 is published to Maven Central under the `io.github.suspendo-dev` group (MIT license) — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`, `suspendo-micrometer`, `suspendo-detekt`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
+!!! note "0.5.0 on Maven Central"
+    Suspendo 0.5.0 is published to Maven Central under the `io.github.suspendo-dev` group (MIT license) — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`, `suspendo-micrometer`, `suspendo-detekt`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
 
 ## 1. Add the dependency
 
@@ -13,9 +13,9 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-core:0.4.0")
-    implementation("io.github.suspendo-dev:suspendo-postgres:0.4.0") // pulls in suspendo-core + the Postgres JDBC driver
-    implementation("io.github.suspendo-dev:suspendo-ktor:0.4.0")    // pulls in suspendo-core + ktor-server-core
+    implementation("io.github.suspendo-dev:suspendo-core:0.5.0")
+    implementation("io.github.suspendo-dev:suspendo-postgres:0.5.0") // pulls in suspendo-core + the Postgres JDBC driver
+    implementation("io.github.suspendo-dev:suspendo-ktor:0.5.0")    // pulls in suspendo-core + ktor-server-core
 }
 ```
 
@@ -23,25 +23,31 @@ If your project uses a version catalog, pin the version once in `gradle/libs.ver
 
 ```toml
 [versions]
-suspendo = "0.4.0"
+suspendo = "0.5.0"
 
 [libraries]
 suspendo-ktor = { module = "io.github.suspendo-dev:suspendo-ktor", version.ref = "suspendo" }
 suspendo-postgres = { module = "io.github.suspendo-dev:suspendo-postgres", version.ref = "suspendo" }
 ```
 
-Suspendo needs one Postgres table. The `suspendo-postgres` module ships the
-DDL as the classpath resource `db/V1__create_step_journal.sql` and **never
-auto-migrates** — apply it once against your database:
+Suspendo keeps its state in journal tables in your Postgres. The
+`suspendo-postgres` module ships the schema as classpath migration resources
+(`db/V1` … `db/V7`) and **never auto-migrates** — you apply them, in order,
+against your database. The workflow engine itself only needs the first one:
 
 ```bash
 psql "$DATABASE_URL" \
   -f /path/to/suspendo/suspendo-postgres/src/main/resources/db/V1__create_step_journal.sql
 ```
 
-The schema is a single table keyed by `(workflow_id, step_name)` — every
-column and the completion semantics are documented on the
-[Postgres journal](postgres-journal.md) page.
+V1 creates the step journal, the timer journal, and the workflow run-header
+table. The later migrations are additive and belong to optional features —
+V2 side effects, V3 schedules, V4 signals, V5 queues, V6 the queue failure
+policy, V7 updates — so apply the ones your application uses (or all of
+them) in order; each feature page names the migration it requires. The
+columns and the completion semantics are documented on the
+[Postgres journal](postgres-journal.md) page. `SqliteJournal` needs none of
+this: it provisions and upgrades its own schema on open.
 
 ## 2. Your first durable workflow
 
@@ -161,11 +167,14 @@ spec:
 - [Signals](signals.md) — durable external events (`awaitSignal` / `sendSignal`) for human-in-the-loop approvals, webhooks, and callbacks
 - [Updates](updates.md) — ask a running workflow a question and await its durable reply (`awaitUpdate` / `replyUpdate`, `Suspendo.sendUpdate` + `UpdateHandle.reply`), no new poller wiring
 - [Durable queues](queues.md) — FIFO durable workflow dispatch (`Suspendo.enqueue` / `QueueSpec`) with per-queue `maxConcurrency` lease gates, deduplication, and Ktor/Spring Boot hosting
+- [Exactly-once side effects](side-effects.md) — a write-ahead idempotency primitive (`sideEffect`) for calls that must not run twice, and the operator routes for resolving an unknown outcome
 - [Design notes](design-notes.md) — the D1–D19 decisions behind the API
 - [Testkit](testkit.md) — test the workflow above with virtual time and
   simulated crashes, no database and no real sleeps
-- [Examples](https://github.com/suspendo-dev/examples) — runnable apps
-  (Ktor, Spring, Quarkus; different databases)
+- [Examples](https://github.com/suspendo-dev/examples) — runnable apps: the
+  order workflow on Ktor and Spring Boot with a real Postgres, a
+  no-server SQLite quickstart, and the crash stories (approval gate, queue
+  worker, update round-trip)
 - [Roadmap](roadmap.md) — what ships next
 
 ## Bleeding edge: local development
