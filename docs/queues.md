@@ -84,6 +84,22 @@ class QueuePoller(
 
 `QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `retryItem`, `deadLetterItem`, `requeueItem`, `getQueueItem`, `listQueueItems`, `queueDepth`, and `countQueueItems`), while calling `Suspendo.enqueue` / `Suspendo.enqueueAndAwait` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
 
+Item listings are bounded **in the backend query**, never by materializing the full result and trimming it in memory (issue [#136](https://github.com/suspendo-dev/suspendo/issues/136)):
+
+```kotlin
+// Listing — ordered by itemId ascending (FIFO enqueue order; ORDER BY item_id ASC in every backend)
+suspend fun listQueueItems(
+    queueName: String,
+    status: QueueItemStatus? = null, // absent → all statuses
+    limit: Int? = null,              // null → all rows (unchanged); non-positive → IllegalArgumentException
+): List<QueueItemRecord>             // at most the first `limit` rows of the documented order
+
+// Per-status count without listing rows
+suspend fun countQueueItems(queueName: String, status: QueueItemStatus): Long
+```
+
+The listing order is **`itemId` ascending** — the monotonic insert order, i.e. FIFO enqueue order — stated explicitly as `ORDER BY item_id ASC` in every backend's SQL. When `limit` is non-null it is applied **inside the backend query** (`LIMIT ?` on Postgres and SQLite; the testkit stops its scan early): the listing returns at most the first `limit` rows **of that same order**, so `listQueueItems(name, PENDING, 50)` on a million-item queue reads a handful of index pages instead of the whole table, and a limit larger than the row count simply returns all rows. The claim order is `(updated_at, item_id)` — retries and requeues bump `updated_at` to re-enter at the FIFO tail — while the listing order stays `itemId` ascending, stable across such transitions. A non-positive `limit` fails fast with `IllegalArgumentException` naming the parameter and the value, and callers that pass no `limit` keep the unchanged unbounded listing.
+
 ## Semantics
 
 | Dimension | Rule |
@@ -273,7 +289,7 @@ Declaring your own `QueuePoller` `@Bean` overrides the autoconfigured bean (`@Co
 
 ## Admin surface
 
-The [admin routes](ktor-plugin.md#admin-routes-run-listing-over-http) expose the queue operator story over HTTP (issue [#124](https://github.com/suspendo-dev/suspendo/issues/124)): with `admin { ... }` enabled, the plugin mounts four routes that map 1:1 onto the `QueueJournal` operations above, under the same `basePath` as the run/schedule/side-effect routes. `GET {basePath}/queues` lists the queues registered on this host — the `QueueSpec`s declared in [`queues { ... }`](#wiring-into-ktor) — with their current `depth` (the `PENDING` count from `countQueueItems`) and `dead` counts, so an operator can see saturation and dead-letter accumulation without hand-writing SQL. `GET {basePath}/queues/{queueName}/items?status=&limit=` lists items via `listQueueItems`, filtered by an exact `QueueItemStatus` name and bounded: `limit` defaults to `50` and is capped at `500`; an unknown queue answers `404` and an invalid `status` or `limit` answers `400`.
+The [admin routes](ktor-plugin.md#admin-routes-run-listing-over-http) expose the queue operator story over HTTP (issue [#124](https://github.com/suspendo-dev/suspendo/issues/124)): with `admin { ... }` enabled, the plugin mounts four routes that map 1:1 onto the `QueueJournal` operations above, under the same `basePath` as the run/schedule/side-effect routes. `GET {basePath}/queues` lists the queues registered on this host — the `QueueSpec`s declared in [`queues { ... }`](#wiring-into-ktor) — with their current `depth` (the `PENDING` count from `countQueueItems`) and `dead` counts, so an operator can see saturation and dead-letter accumulation without hand-writing SQL. `GET {basePath}/queues/{queueName}/items?status=&limit=` lists items via `listQueueItems`, filtered by an exact `QueueItemStatus` name and bounded: `limit` defaults to `50` and is capped at `500`, and the **resolved value is passed down to the journal**, which applies it inside the backend query ([issue #136](https://github.com/suspendo-dev/suspendo/issues/136)) — the route never trims an unbounded result with `take()`; an unknown queue answers `404` and an invalid `status` or `limit` answers `400`.
 
 The two write routes are the operator levers from the sections above: `POST {basePath}/queues/{queueName}/items/{itemId}/requeue` maps [requeueItem](#requeueing-a-dead-item) 1:1 (`202` on `REQUEUED`, `404` on `NOT_FOUND`, `409` on `NOT_TERMINAL` — only `FAILED` and `DEAD` items are requeueable), and `POST {basePath}/queues/{queueName}/items/{itemId}/dead-letter` applies [deadLetterItem](#failure-policy-retries-then-dead) (`202` on a live `PENDING`/`RUNNING` item, `404` on an unknown item, `409` when the item is already terminal — the journal operation is a documented no-op there, and the route refuses with a reason rather than reporting the no-op as accepted). All four routes answer `501` when the journal lacks `QueueJournal`. Protect `{basePath}` in production like the rest of the admin surface.
 
