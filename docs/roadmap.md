@@ -108,13 +108,13 @@ Mirrors the [M7 milestone](https://github.com/suspendo-dev/suspendo/milestone/7)
 - [x] Queue failure policy + `enqueueAndAwait` ([#106](https://github.com/suspendo-dev/suspendo/issues/106), PR [#110](https://github.com/suspendo-dev/suspendo/pull/110) — per-queue `maxFailures` retry cap → terminal DEAD state (attempt counter on the item row, workflow id unchanged so retries resume the journaled workflow), V6 migration; `enqueueAndAwait` split to [#108](https://github.com/suspendo-dev/suspendo/issues/108) and shipped via PR [#111](https://github.com/suspendo-dev/suspendo/pull/111) — caller polls item state, typed `QueueItemFailedException`/timeout outcomes)
 - [x] Announcement draft refresh — 0.4.0 queues + MIT (draft only, owner publishes) ([#107](https://github.com/suspendo-dev/suspendo/issues/107), [announcement.md](announcement.md))
 
-## M8 — updates-with-result (in progress)
+## M8 — updates-with-result (done, unreleased — ships in 0.5.0)
 
 Mirrors the [M8 milestone](https://github.com/suspendo-dev/suspendo/milestone/8)'s issues.
 
 - [x] Updates engine slice per D19 ([#112](https://github.com/suspendo-dev/suspendo/issues/112), PR [#113](https://github.com/suspendo-dev/suspendo/pull/113) — `UpdateJournal` + V7 migration (reply columns on `suspendo_signal_waits`, `expires_at` on `suspendo_signals`), `awaitUpdate`/`replyUpdate` workflow-side, `sendUpdate` + `UpdateHandle.reply` polling producer-side, all five D19 hard parts tested with a real-Postgres e2e)
-- [ ] Updates docs page + Ktor/Spring wiring notes ([#114](https://github.com/suspendo-dev/suspendo/issues/114))
-- [ ] Update round-trip example — sendUpdate from HTTP, awaitUpdate in the workflow ([#115](https://github.com/suspendo-dev/suspendo/issues/115))
+- [x] Updates docs page + Ktor/Spring wiring notes ([#114](https://github.com/suspendo-dev/suspendo/issues/114), [updates](updates.md) — no new poller wiring needed: `SignalPoller` already wakes update waits)
+- [x] Update round-trip example — sendUpdate from HTTP, awaitUpdate in the workflow ([#115](https://github.com/suspendo-dev/suspendo/issues/115), examples PR [#16](https://github.com/suspendo-dev/examples/pull/16) — [update-roundtrip](https://github.com/suspendo-dev/examples/tree/main/update-roundtrip): question → pause → answer → both caller handle and workflow complete, kill mid-await → restart → still waiting, deadline → reject, live-verified)
 
 ## Beyond M3 (not scheduled)
 
