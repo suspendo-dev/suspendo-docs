@@ -27,6 +27,9 @@ install(Suspendo) {
 - `timers { ... }` — optional; runs the durable-sleep poller with the
   application, cancelled before the shutdown drain
   (see [Timer poller wiring](timer-poller-wiring.md)).
+- `retention { ... }` — optional; runs the drain-aware scheduled prune loop
+  (design notes, [D20](design-notes.md)), cancelled before the shutdown drain
+  (see [Retention: scheduled prune](#retention-scheduled-prune)).
 
 ## Shutdown: what happens, in order
 
@@ -40,7 +43,9 @@ When the server stops (`server.stop(gracePeriod, timeout)`), the sequence is:
    handler blocks the stopping thread, so `stop(...)` does not return while
    workers are alive. With the `timers { ... }` block enabled, the plugin
    cancels the timer poller *before* this drain, so no new runs are resumed
-   while workers finish.
+   while workers finish — and the `retention { ... }` prune loop (issue
+   [#120](https://github.com/suspendo-dev/suspendo/issues/120)) is cancelled
+   at the same point, before the drain.
 3. **Backstop** — on `ApplicationStopped` the plugin closes the worker host
    again, so no worker coroutine can outlive the application.
 
@@ -82,7 +87,18 @@ install(Suspendo) {
 
 The same `admin { ... }` block also mounts the queue operator routes over
 `dev.suspendo.core.QueueJournal` (issue #124) — see the
-[queues guide's admin surface section](queues.md#admin-surface).
+[queues guide's admin surface section](queues.md#admin-surface) — and the
+retention operator routes over `dev.suspendo.core.RetentionOps` (issue
+[#120](https://github.com/suspendo-dev/suspendo/issues/120)):
+
+- `GET {basePath}/retention/count?retention=PT168H` — the dry run: how many
+  terminal runs the given cutoff (an ISO-8601 duration) would prune right
+  now. Deletes nothing.
+- `POST {basePath}/retention/prune?retention=PT168H&batchSize=100` — executes
+  exactly one bounded prune and returns the per-table deleted counts
+  (`prunedRuns`, `stepsDeleted`, `timersDeleted`, `signalsDeleted`,
+  `signalWaitsDeleted`, `sideEffectsDeleted`, `queueItemsDeleted`);
+  `batchSize` defaults to 100 and is capped at 1000.
 
 Status codes:
 
@@ -96,9 +112,14 @@ Status codes:
 | `GET {basePath}/queues/{queueName}/items?status=&limit=` | `200` JSON array (`limit` default 50, capped 500) | unknown queue | — | lacks `QueueJournal` |
 | `POST {basePath}/queues/{queueName}/items/{itemId}/requeue` | `202` requeued | unknown item | not a requeueable terminal state (`FAILED`/`DEAD` only) | lacks `QueueJournal` |
 | `POST {basePath}/queues/{queueName}/items/{itemId}/dead-letter` | `202` dead-lettered | unknown item | item already terminal — `deadLetterItem` would be a no-op | lacks `QueueJournal` |
+| `GET {basePath}/retention/count?retention=` | `200` prunable-run count (dry run — deletes nothing) | — | — | lacks `RetentionOps` |
+| `POST {basePath}/retention/prune?retention=&batchSize=` | `200` per-table `PruneResult` counts (one bounded prune) | — | — | lacks `RetentionOps` |
 
 The queue item routes additionally answer `400` for an invalid `itemId` path
-segment or an invalid `status` / `limit` query value.
+segment or an invalid `status` / `limit` query value. The retention routes
+answer `400` for a missing, unparsable, or negative `retention` (an ISO-8601
+duration, parsed with `java.time.Duration.parse`) or an invalid `batchSize`
+(a positive integer, capped at 1000).
 
 Enabling admin with a journal that does not implement `RunListing` fails fast
 at startup with a clear message. Write routes bind optionally to
@@ -127,6 +148,33 @@ Deliberate scope choices:
 Protect `{basePath}` in production (auth middleware or network policy) —
 the routes expose journal state to anyone who can reach them.
 
+## Retention: scheduled prune
+
+Suspendo never deletes journal history on its own (design notes,
+[D20](design-notes.md)) — the optional `retention { ... }` block is the explicit
+opt-in that hosts a drain-aware scheduled prune loop beside the pollers (issue
+[#120](https://github.com/suspendo-dev/suspendo/issues/120)). It is disabled by
+default; with the block absent nothing is scheduled.
+
+```kotlin
+install(Suspendo) {
+    journal = PostgresJournal(dataSource)
+    retention {
+        retention = 30.days         // required — D20 fixes no default retention
+        batchSize = 100             // default: 100 runs per prune call
+        pruneInterval = 5.minutes   // default: 5 minutes between scans
+    }
+}
+```
+
+- `retention` — the cutoff: a run whose header has been terminal (`COMPLETED` or `FAILED`) for longer than this duration is prunable, judged by the backend clock (Postgres `now()` / the SQLite journal's `Clock`). Required — enabling the block without a positive duration fails fast at startup.
+- `batchSize` — upper bound on runs deleted per one `RetentionOps.prune` call; must be positive.
+- `pruneInterval` — how often the loop scans; must be positive. Each tick repeats bounded prune calls while a batch pruned exactly `batchSize` runs — a backlog drains in bounded batches — capped at 100 batches per tick (`RETENTION_MAX_BATCHES_PER_TICK`) so one tick cannot loop forever on a giant backlog; the remainder waits for the next tick. A failing prune is logged and isolated — it never kills the loop and is retried on the next tick.
+
+Enabling the block on a journal that does not implement `dev.suspendo.core.RetentionOps` fails fast at install with a clear message; `PostgresJournal`, `SqliteJournal`, and the testkit `InMemoryJournal` implement it. The loop's job is exposed as `application.attributes[SuspendoRetentionPrunerJobKey]` and is cancelled at `ApplicationStopping`, before the worker drain (the same safe order as the timer poller).
+
+Caveat, accepted explicitly by enabling this block: until run start is serialized with prune (issue [#140](https://github.com/suspendo-dev/suspendo/issues/140)), a terminal workflow id re-invoked directly — the queue requeue path, or user code re-running a failed id — can race a prune with a stale step snapshot and recreate a live run whose earlier steps are gone. Enable the scheduled prune only on deployments that never re-invoke a pruned workflow id, or accept that limitation deliberately; the manual `Suspendo.prune` and the admin `POST {basePath}/retention/prune` carry the same caveat without the unattended timer.
+
 ## Observability
 
 The plugin exposes its worker host and the shutdown outcome as application
@@ -141,6 +189,8 @@ val drain: DrainResult? = application.attributes.getOrNull(SuspendoDrainResultKe
 //                        remaining workers were cancelled
 // with timers { ... } enabled:
 val poller: Job? = application.attributes.getOrNull(SuspendoTimerPollerJobKey)
+// with retention { ... } enabled:
+val pruner: Job? = application.attributes.getOrNull(SuspendoRetentionPrunerJobKey)
 ```
 
 ## WorkerHost
