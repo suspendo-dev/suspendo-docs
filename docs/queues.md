@@ -82,7 +82,7 @@ class QueuePoller(
 }
 ```
 
-`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `retryItem`, `deadLetterItem`, `getQueueItem`, `listQueueItems`, and `queueDepth`), while calling `Suspendo.enqueue` / `Suspendo.enqueueAndAwait` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
+`QueueJournal` is an optional backend capability (mirroring `AdminWriteOps`, `SideEffectJournal`, `ScheduleJournal`, and `SignalJournal`): `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal` implement it (`enqueue`, `claimNextItem`, `completeItem`, `failItem`, `retryItem`, `deadLetterItem`, `requeueItem`, `getQueueItem`, `listQueueItems`, `queueDepth`, and `countQueueItems`), while calling `Suspendo.enqueue` / `Suspendo.enqueueAndAwait` or constructing `QueuePoller` against a journal without it fails fast with `UnsupportedOperationException`.
 
 ## Semantics
 
@@ -120,6 +120,22 @@ QueueSpec<InvoiceJob>(
 val dead = journal.listQueueItems("invoices", status = QueueItemStatus.DEAD)
 val depth = journal.queueDepth("invoices") // PENDING only — DEAD items excluded
 ```
+
+## Requeueing a dead item
+
+`QueueJournal.requeueItem(itemId)` (issue [#122](https://github.com/suspendo-dev/suspendo/issues/122)) is the operator lever for what the [failure policy](#failure-policy-retries-then-dead) terminates: it puts a dead item back on its queue so it **resumes its journaled workflow**, instead of the only pre-0.5 escape — enqueuing a new item, which mints a new id, a new workflow, and loses what the failed run already completed. The call returns a typed `RequeueResult` (`REQUEUED` / `NOT_FOUND` / `NOT_TERMINAL`, the enum-constant style of `SideEffectResolutionResult`).
+
+Requeueing applies **only to terminal states**: a `FAILED` item (the default `maxFailures = 0` outcome) or a `DEAD` item; `PENDING`, `RUNNING`, and `COMPLETED` items are refused with `NOT_TERMINAL` and left unchanged. On the row itself: `status` returns to `PENDING`, the attempt counter resets to `0` (a fresh `maxFailures` budget for the next consumer execution), the lease columns are cleared, and `updated_at` is set by the backend's clock (the database clock on Postgres) — so the item re-enters at the **tail of the FIFO claim order** `(updated_at, item_id)` and never jumps ahead of items enqueued while it was dead. The payload and `deduplicationKey` are unchanged, so a duplicate `Suspendo.enqueue` with the same key still returns `Duplicate` while the item is live again.
+
+The deterministic workflow ID `queue:<queueName>:<itemId>` is unchanged, so the next claim re-runs the same journaled workflow: completed steps are skipped, not re-run ([D2](design-notes.md#core-bets)), and the failed step is re-executed. This holds even when the run's workflow-level header in `suspendo_workflows` is `FAILED` (e.g. the run was killed after dead-lettering) — the queue claim path never consults the run-header, and the resumed run's first re-executed step re-opens both the failed step row and the header (`Journal.markRunning`, Postgres); verified end-to-end on real Postgres.
+
+```kotlin
+val dead = journal.listQueueItems("invoices", status = QueueItemStatus.DEAD)
+journal.requeueItem(dead.single().itemId) // RequeueResult.REQUEUED
+journal.countQueueItems("invoices", QueueItemStatus.DEAD) // bounded per-status count
+```
+
+For gauges and admin listings that only need a number, `QueueJournal.countQueueItems(queueName, status)` counts the items in one status without materializing the rows `listQueueItems` would load.
 
 ## Waiting for an item's outcome: `enqueueAndAwait`
 
