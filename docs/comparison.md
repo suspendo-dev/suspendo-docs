@@ -71,7 +71,7 @@ Stated plainly, as of 0.5.0:
 - **Queue polish** — durable queues ship FIFO with concurrency gates, a failure policy (`maxFailures` → terminal `DEAD`), and `enqueueAndAwait`, all since 0.5.0 at the latest; priority, rate limiting, per-worker concurrency caps, partitioned queues, and bounded-depth `enqueue` rejection are recorded as deferred past 0.x in [D18](design-notes.md#core-bets).
 - **Versioning tooling** — append-only discipline plus a [proposed](workflow-versioning.md) schema-hash guardrail; Temporal's patching/worker-versioning and DBOS's patch/application-version machinery have no Suspendo equivalent (deferred to v2 in [D10](workflow-versioning.md)).
 - **Deterministic replay and strict mode** — recorded no-go ([D14](design-notes.md#core-bets)); only an optional detekt rule is a candidate.
-- **Testkit distribution** — `suspendo-test` ships in the repository but is not yet a Maven Central artifact.
+- **Testkit distribution** — `suspendo-test` ships in 0.6.0; until the release is out, a local `./gradlew publishToMavenLocal` plus `mavenLocal()` covers the gap ([testkit dependency](testkit.md#dependency)).
 - **Languages and UI** — Kotlin/JVM only (KMP is a recorded [no-go for now](design-notes.md#core-bets), D15), and there is no web console: observability is the admin routes, Micrometer, and the journal itself.
 
 ## When to choose which
