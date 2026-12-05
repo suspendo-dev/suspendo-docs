@@ -154,6 +154,16 @@ Mirrors the [M10 milestone](https://github.com/suspendo-dev/suspendo/milestone/1
 - [x] Events example ([#162](https://github.com/suspendo-dev/suspendo/issues/162), examples PR [#19](https://github.com/suspendo-dev/examples/pull/19) — [events-pipeline](https://github.com/suspendo-dev/examples/tree/main/events-pipeline): a document workflow publishing `progress` per stage plus a `result-url` event, HTTP progress/result polls, live-verified kill-mid-run → restart → resumed run re-publishes under the same id; pinned to `0.7.0-SNAPSHOT` Maven-Local coordinates — the events API landed after the v0.6.0 tag — with the pin flip at this release)
 - [ ] 0.7.0 release train — the release PR (CHANGELOG + version + README), the tag, repo1 verification, the GitHub Release, the next-cycle PR, and the `events-pipeline` pin flip (`0.7.0-SNAPSHOT` → released coordinates)
 
+## M11 — queue controls (decision recorded — engine, wiring, guide, example unsliced)
+
+Mirrors the [M11 milestone](https://github.com/suspendo-dev/suspendo/milestone/11)'s issues. This milestone has shipped nothing yet — the decision below is its first issue, and the follow-ups are unsliced (separate issues filed once the decision merges).
+
+- [x] D22 — queue controls design decision ([#166](https://github.com/suspendo-dev/suspendo/issues/166), docs PR [#88](https://github.com/suspendo-dev/suspendo-docs/pull/88), [design notes](design-notes.md) — GO on all three D18 deferrals as opt-in knobs judged by the backend clock: producer-side `priority` (higher wins; all-`0` rows keep the exact #136 claim order; survives retry and requeue) and `maxDepth` (`PENDING`-only count, advisory-locked atomic check-then-insert, typed `EnqueueResult.Refused`) on the enqueue calls, dispatch-side `maxLaunchesPerSecond` on `QueueSpec` (DB-clock trailing-window count on `claimed_at`, global across workers on one journal, survives restarts), V10 columns + index swap on `suspendo_queue_items`; strict priority starvation and window-edge bursts documented, weighted lanes deferred)
+- [ ] Queue controls engine slice per D22 (unsliced — `priority` / `maxDepth` on the enqueue path, `maxLaunchesPerSecond` on `QueueSpec`, the V10 migration, Postgres + SQLite + testkit implementations, new cases on `AbstractQueueJournalContract`)
+- [ ] Queue controls wiring & admin surface (unsliced — the host surfaces stay code-declared on `QueueSpec` / `Suspendo.enqueue`; admin mutation of live-queue controls, if wanted, extends the M9 admin routes)
+- [ ] Queue controls guide update ([queues.md](queues.md), unsliced — the user-facing controls documentation belongs to the M11 docs follow-up, not the D22 decision)
+- [ ] Queue controls example (unsliced)
+
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
