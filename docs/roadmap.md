@@ -154,7 +154,7 @@ Mirrors the [M10 milestone](https://github.com/suspendo-dev/suspendo/milestone/1
 - [x] Events example ([#162](https://github.com/suspendo-dev/suspendo/issues/162), examples PR [#19](https://github.com/suspendo-dev/examples/pull/19) — [events-pipeline](https://github.com/suspendo-dev/examples/tree/main/events-pipeline): a document workflow publishing `progress` per stage plus a `result-url` event, HTTP progress/result polls, live-verified kill-mid-run → restart → resumed run re-publishes under the same id; pinned to `0.7.0-SNAPSHOT` Maven-Local coordinates — the events API landed after the v0.6.0 tag — with the pin flip at this release)
 - [x] 0.7.0 release train — release PR [#163](https://github.com/suspendo-dev/suspendo/pull/163) (CHANGELOG + version + README), tag `v0.7.0` on c8b974b, release run green on the first attempt, repo1 verified (9 artifacts), the [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.7.0), the next-cycle PR, and the `events-pipeline` pin flip (`0.7.0-SNAPSHOT` → released coordinates, examples PR [#20](https://github.com/suspendo-dev/examples/pull/20))
 
-## M11 — queue controls (done, unreleased — ships in 0.8.0)
+## M11 — queue controls (done, released in 0.8.0)
 
 Mirrors the [M11 milestone](https://github.com/suspendo-dev/suspendo/milestone/11)'s issues.
 
