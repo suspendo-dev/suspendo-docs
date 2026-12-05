@@ -7,7 +7,6 @@ Per-release changes: [CHANGELOG.md](https://github.com/suspendo-dev/suspendo/blo
 ## M0 — research & design (done)
 
 - [x] Niche selection and landscape review ([landscape.md](landscape.md), verified 2026-11-28)
-- [x] Naming: **Suspendo** — collision-checked on GitHub + Maven Central
 - [x] Core design bets ([design-notes.md](design-notes.md))
 
 ## M1 — minimal durable core (done, released in 0.1.0)
