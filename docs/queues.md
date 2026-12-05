@@ -104,9 +104,10 @@ The listing order is **`itemId` ascending** — the monotonic insert order, i.e.
 
 | Dimension | Rule |
 |---|---|
-| Ordering | **FIFO per queue**, ordered by monotonic `item_id ASC`. `claimNextItem` adopts expired-lease `RUNNING` rows before claiming the oldest `PENDING` row using `FOR UPDATE SKIP LOCKED` on Postgres (or `BEGIN IMMEDIATE` on SQLite). |
+| Ordering | **FIFO per queue inside each priority band**, ordered by the [D22](design-notes.md#core-bets) claim order `priority DESC, updated_at ASC, fresh-before-retried, item_id ASC` — all-zero priorities degenerate to the exact pre-controls `item_id ASC` FIFO. `claimNextItem` adopts expired-lease `RUNNING` rows before claiming the next `PENDING` row using `FOR UPDATE SKIP LOCKED` on Postgres (or `BEGIN IMMEDIATE` on SQLite). |
 | Concurrency lease gate | Each `QueueSpec` caps active in-flight work across **all** workers with `maxConcurrency`. `claimNextItem` atomically checks active `RUNNING` slots (`status = 'RUNNING' AND lease_until > now()`, database clock only) against `maxConcurrency` and returns `null` while the queue is saturated. |
-| Backpressure at dispatch | `Suspendo.enqueue` **always persists** a new `PENDING` item regardless of current queue depth or active concurrency — backpressure is enforced strictly when `QueuePoller` dispatches, never by rejecting producers. |
+| Dispatch rate gate | Opt-in `maxLaunchesPerSecond` on `QueueSpec`: `claimNextItem` returns `null` while launches in the trailing one-second window (the `claimed_at` column, written on every launch) reach the cap — judged inside the claim transaction on the backend's clock, global across workers on one journal database, restart-proof. See [queue controls](#queue-controls-priority-rate-limits-bounded-depth). |
+| Backpressure at dispatch | `Suspendo.enqueue` **always persists** a new `PENDING` item regardless of current queue depth or active concurrency — backpressure is enforced strictly when `QueuePoller` dispatches, never by rejecting producers. Opt-in `maxDepth` bounds the `PENDING` count at the enqueue transaction and refuses past it with `EnqueueResult.Refused`. |
 | Deduplication | Passing a non-null `deduplicationKey` enforces uniqueness on `(queue_name, deduplication_key)` across all statuses: repeat calls return `EnqueueResult.Duplicate(itemId, workflowId)` carrying the existing item's identifiers without inserting a second row. `null` keys stay non-deduplicated. |
 | Deterministic workflow IDs | Every claimed item executes via `Suspendo.workflow` under `queueWorkflowId(queueName, itemId)` — `queue:<queueName>:<itemId>` — inheriting full step replay ([D2](design-notes.md#core-bets)), durable sleeps ([D4](design-notes.md#core-bets)), step retries ([D8](design-notes.md#core-bets)), per-step timeouts ([D11](design-notes.md#core-bets)), side effects ([D12](side-effects.md)), and signals ([D17](signals.md)). |
 | Payloads | Serialized via `StepCodec` (`JsonStepCodec` default, `@Serializable`, semantic JSON equality per [D13](design-notes.md#core-bets), Postgres `jsonb` / SQLite `TEXT`). |
@@ -152,6 +153,57 @@ journal.countQueueItems("invoices", QueueItemStatus.DEAD) // bounded per-status 
 ```
 
 For gauges and admin listings that only need a number, `QueueJournal.countQueueItems(queueName, status)` counts the items in one status without materializing the rows `listQueueItems` would load.
+
+## Queue controls: priority, rate limits, bounded depth
+
+Three opt-in knobs — deferred by [D18](design-notes.md#core-bets) and decided by [D22](design-notes.md#core-bets) (issue [#167](https://github.com/suspendo-dev/suspendo/issues/167)) — let a producer jump important work to the front, cap how fast items launch, and stop accepting work when a queue is full. All three **default to the exact pre-controls behavior**: every knob unset means the same claim order, the same unlimited dispatch, and the same unbounded enqueue as before.
+
+### Priority (`priority: Int = 0` on the producer call)
+
+`Suspendo.enqueue` / `enqueueAndAwait` (and their explicit-serializer overloads) take `priority` — any `Int`, stored once on the item row as `priority int NOT NULL DEFAULT 0` and **never modified afterwards**: retries and requeues keep it. The claim order becomes `priority DESC, updated_at ASC, fresh-before-retried, item_id ASC`; equal priorities fall back to the unchanged FIFO order, so an all-zero queue keeps the exact pre-D22 claim contract. Higher wins — a deliberate departure from the DBOS/Temporal low-wins convention, so the default `0` sits at the neutral end and the operator verb is *raise the important one*, not *lower everything else*. `listQueueItems` keeps its `itemId`-ascending listing order regardless: admin listings stay insert-ordered even when dispatch is not.
+
+> **Honesty note — strict priority starves.** A steady stream of high-priority items keeps priority-`0` work waiting indefinitely (Temporal documents the same strictness and offers fairness keys as a separate feature). Weighted lanes / fairness keys are deferred, not smuggled in. If a lane must not starve, give it its own queue with its own `QueueSpec`.
+
+```kotlin
+// bulk import runs at 0; the paying tenant's job jumps the line
+Suspendo.enqueue(journal, "exports", bulkPayload)
+Suspendo.enqueue(journal, "exports", tenantPayload, priority = 5)
+```
+
+### Dispatch rate limiting (`maxLaunchesPerSecond` on `QueueSpec`)
+
+A consumer-side cap on **launches, not admissions**: enqueue stays unbounded, but `claimNextItem` refuses to claim while the count of items launched in the trailing one-second window has reached `maxLaunchesPerSecond` — the `QueuePoller` scan simply waits and tries again next scan. The window is judged **inside the claim transaction on the backend's own clock** (Postgres `now()`, the testkit/SQLite injected `Clock`), counting the new `claimed_at` column that the lease update writes on **every** launch — fresh claims, retry re-claims, and expired-lease adoptions alike (retries are rate-limited too). Because all workers take the same per-queue lock and count the same rows, the budget is global across workers on one journal database and survives restarts: the window is the rows themselves, not process memory.
+
+> **Honesty notes.** (1) *Window edges burst*: a trailing one-second window can admit up to roughly twice the limit around a window boundary — the same honesty DBOS documents for period limiters. (2) *One journal database is the scope*: workers on separate journal databases, or separate logical queues with colliding names, are gated independently — no cross-database global limiter exists here and none is claimed.
+
+```kotlin
+val spec = QueueSpec<String>(
+    name = "webhooks",
+    maxConcurrency = 4,
+    maxLaunchesPerSecond = 10, // the external API accepts ~10 launches/s
+) { payload -> webhookClient.post(payload) }
+```
+
+### Bounded depth (`maxDepth: Long? = null` on the enqueue call)
+
+By default enqueue is unbounded — [backpressure is enforced at dispatch](#semantics). When `maxDepth` is set, the enqueue **counts `PENDING` items and inserts only under the cap** (exactly what `queueDepth` reports: `RUNNING` items hold a dispatch slot, terminal `DEAD` items are inspectable history — neither counts). The count-then-insert is atomic: on Postgres it runs inside the same per-queue advisory lock the claim uses, on SQLite inside the single-writer transaction, so racing producers cannot overshoot the boundary. Past the cap the call returns the typed `EnqueueResult.Refused(queueName, maxDepth, currentDepth)` — no row is inserted, and `currentDepth` is the honest count read under the lock.
+
+A keyed `deduplicationKey` composes: work that **already sits in the queue** is returned as `Duplicate` even at a full queue — the depth gate refuses *new* work only. `enqueueAndAwait` / `enqueueAndAwaitOrNull` raise the typed `QueueItemRefusedException` (carrying `queueName` / `maxDepth` / `currentDepth`) on a refusal; `null` stays reserved for the timeout, and a `Duplicate` still awaits the existing item.
+
+> **Source break (D22):** `EnqueueResult.Refused` has no item, so `itemId` / `workflowId` moved from the `EnqueueResult` interface onto `Accepted` / `Duplicate`. Callers that ignore the result still compile; exhaustive `when`s gain a required `Refused` branch, and direct `result.itemId` reads must match `Accepted` / `Duplicate` first — compile-time, never silent.
+
+```kotlin
+when (val result = Suspendo.enqueue(journal, "exports", payload, maxDepth = 1_000)) {
+    is EnqueueResult.Accepted -> respond(result.workflowId)
+    is EnqueueResult.Duplicate -> respond(result.workflowId) // already queued
+    is EnqueueResult.Refused -> respond(429, "queue full: ${result.currentDepth}/${result.maxDepth}")
+}
+```
+
+### Storage
+
+- **Postgres:** apply `db/V10__queue_controls.sql` (`PostgresJournal.QUEUE_CONTROLS_DDL_RESOURCE`) after V5/V6 — it adds `priority int NOT NULL DEFAULT 0` and `claimed_at timestamptz NULL` (existing rows land at the defaults), swaps the pending-items index to `(queue_name, priority DESC, updated_at ASC, item_id ASC) WHERE status = 'PENDING'` (degenerating to the pre-D22 order for all-zero rows), and adds the trailing-window index `(queue_name, claimed_at DESC) WHERE claimed_at IS NOT NULL`. No queue migration before V10 ever added a new table.
+- **SQLite:** both columns provision in place on journal open (`priority`'s constant `DEFAULT 0` is a legal `ALTER TABLE ADD COLUMN`, the `PRAGMA table_info`-guarded pattern) and the pending index is dropped and recreated at the prioritized shape — no manual step, matching the SQLite no-migration-files contract.
 
 ## Waiting for an item's outcome: `enqueueAndAwait`
 
@@ -200,8 +252,8 @@ The tag domain is deliberately the registered `QueueSpec`s — the queues the ho
 
 ## Storage migrations
 
-- **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V5__create_queue_items.sql` (`PostgresJournal.QUEUES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql` to create `suspendo_queue_items` and its partial indexes, then `db/V6__queue_item_failure_policy.sql` (`PostgresJournal.QUEUE_FAILURE_POLICY_DDL_RESOURCE`) to add the `attempts` column, widen the status check with `DEAD`, and swap the pending-items index to `(queue_name, updated_at ASC, item_id ASC)` — V6 is required before using `maxFailures > 0` or the `retryItem` / `deadLetterItem` operations. Suspendo never auto-migrates Postgres.
-- **SQLite (`suspendo-sqlite`):** `suspendo_queue_items` is auto-provisioned in `SqliteJournal`'s bundled schema at the final shape; journals provisioned before the failure policy are rebuilt in place on open (the pre-policy table is renamed, recreated with the `attempts` column and the `DEAD` status arm, copied row by row with `attempts = 0`, and dropped). No manual DDL step is needed.
+- **Postgres (`suspendo-postgres`):** Apply the additive migration resource `db/V5__create_queue_items.sql` (`PostgresJournal.QUEUES_DDL_RESOURCE`) after `db/V1__create_step_journal.sql` to create `suspendo_queue_items` and its partial indexes, then `db/V6__queue_item_failure_policy.sql` (`PostgresJournal.QUEUE_FAILURE_POLICY_DDL_RESOURCE`) to add the `attempts` column, widen the status check with `DEAD`, and swap the pending-items index to `(queue_name, updated_at ASC, item_id ASC)` — V6 is required before using `maxFailures > 0` or the `retryItem` / `deadLetterItem` operations — then `db/V10__queue_controls.sql` (`PostgresJournal.QUEUE_CONTROLS_DDL_RESOURCE`) to add the [queue controls](#queue-controls-priority-rate-limits-bounded-depth) columns (`priority`, `claimed_at`) and their indexes. Suspendo never auto-migrates Postgres.
+- **SQLite (`suspendo-sqlite`):** `suspendo_queue_items` is auto-provisioned in `SqliteJournal`'s bundled schema at the final shape; journals provisioned before the failure policy are rebuilt in place on open (the pre-policy table is renamed, recreated with the `attempts` column and the `DEAD` status arm, copied row by row with `attempts = 0`, and dropped); journals provisioned before the [queue controls](#queue-controls-priority-rate-limits-bounded-depth) get both new columns added in place with the pending index recreated at the prioritized shape. No manual DDL step is needed.
 
 ## Wiring into Ktor
 
