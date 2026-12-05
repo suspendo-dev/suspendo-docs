@@ -6,7 +6,7 @@ This page is a decision aid, not a feature census: where a competitor wins, the 
 
 ## At a glance
 
-| | Suspendo 0.5.0 | DBOS Transact (Java SDK) | Temporal (Java SDK) |
+| | Suspendo 0.6.0 | DBOS Transact (Java SDK) | Temporal (Java SDK) |
 |---|---|---|---|
 | Runs as | Embedded library inside your JVM process | Embedded library inside your JVM process | External server cluster + worker processes |
 | Infrastructure | Your existing Postgres; SQLite for tests and small deployments | Your Postgres (required — the only backend) | A server cluster with its own persistence database (Cassandra, PostgreSQL, MySQL; SQLite for local dev) |
@@ -64,14 +64,13 @@ DBOS Java ships a Spring Boot starter, jOOQ/JDBI step factories, an admin server
 
 ## Where Suspendo trails today
 
-Stated plainly, as of 0.5.0:
+Stated plainly, as of 0.6.0:
 
 - **Journal retention** — [shipped in 0.6.0](retention.md) ([D20](design-notes.md#core-bets)): opt-in bounded deletion of terminal-run history — dry run, batch prune, a scheduled prune in Ktor and Spring Boot (off by default), admin routes and meters, the retry-vs-prune and run-start races settled ([#140](design-notes.md#core-bets)'s guarded replay start), typed outcomes for callers polling a pruned row. Still trailing: no archival/export of pruned history, no per-workflow retention policies ([D20](design-notes.md#core-bets)'s deferred list), and nothing prunes until an operator turns it on.
 - **Query and update-with-start shapes** — updates-with-result [shipped](updates.md) in 0.5.0 ([D19](design-notes.md#core-bets)), but Temporal's read-only `@QueryMethod` and Update-with-Start have no Suspendo equivalent yet, and a workflow cannot send an update to another workflow (deferred past 0.x in [D19](design-notes.md#core-bets)); callers read status from the run listing instead.
 - **Queue polish** — durable queues ship FIFO with concurrency gates, a failure policy (`maxFailures` → terminal `DEAD`), and `enqueueAndAwait`, all since 0.5.0 at the latest; priority, rate limiting, per-worker concurrency caps, partitioned queues, and bounded-depth `enqueue` rejection are recorded as deferred past 0.x in [D18](design-notes.md#core-bets).
 - **Versioning tooling** — append-only discipline plus a [proposed](workflow-versioning.md) schema-hash guardrail; Temporal's patching/worker-versioning and DBOS's patch/application-version machinery have no Suspendo equivalent (deferred to v2 in [D10](workflow-versioning.md)).
 - **Deterministic replay and strict mode** — recorded no-go ([D14](design-notes.md#core-bets)); only an optional detekt rule is a candidate.
-- **Testkit distribution** — `suspendo-test` joins `publishedModules` in 0.6.0 ([#125](https://github.com/suspendo-dev/suspendo/issues/125)); until the release is out, a local `./gradlew publishToMavenLocal` plus `mavenLocal()` covers the gap ([testkit dependency](testkit.md#dependency)).
 - **Languages and UI** — Kotlin/JVM only (KMP is a recorded [no-go for now](design-notes.md#core-bets), D15), and there is no web console: observability is the admin routes, Micrometer, and the journal itself.
 
 ## When to choose which
