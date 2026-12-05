@@ -45,6 +45,7 @@ nav:
   - Scheduled workflows: scheduled-workflows.md
   - Signals: signals.md
   - Updates: updates.md
+  - Outbound events: events.md
   - Durable queues: queues.md
   - Journal retention: retention.md
   - Ktor plugin: ktor-plugin.md
