@@ -46,6 +46,7 @@ nav:
   - Signals: signals.md
   - Updates: updates.md
   - Durable queues: queues.md
+  - Journal retention: retention.md
   - Ktor plugin: ktor-plugin.md
   - Spring integration: spring-integration.md
   - Testkit: testkit.md
