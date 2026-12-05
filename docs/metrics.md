@@ -9,7 +9,7 @@ The `suspendo-micrometer` module binds Suspendo's journals to [Micrometer](https
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-micrometer:0.6.0")
+    implementation("io.github.suspendo-dev:suspendo-micrometer:0.7.0")
 }
 ```
 
@@ -112,8 +112,8 @@ To enable auto-binding in Spring Boot, add `suspendo-micrometer` alongside a `Me
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.6.0")
-    implementation("io.github.suspendo-dev:suspendo-micrometer:0.6.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.7.0")
+    implementation("io.github.suspendo-dev:suspendo-micrometer:0.7.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```
