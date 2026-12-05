@@ -2,8 +2,8 @@
 
 > From zero to a durable workflow running on your machine.
 
-!!! note "0.6.0 on Maven Central"
-    Suspendo 0.6.0 is published to Maven Central under the `io.github.suspendo-dev` group (MIT license) — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`, `suspendo-micrometer`, `suspendo-detekt`, `suspendo-test`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
+!!! note "0.7.0 on Maven Central"
+    Suspendo 0.7.0 is published to Maven Central under the `io.github.suspendo-dev` group (MIT license) — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`, `suspendo-micrometer`, `suspendo-detekt`, `suspendo-test`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
 
 ## 1. Add the dependency
 
@@ -13,9 +13,9 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-core:0.6.0")
-    implementation("io.github.suspendo-dev:suspendo-postgres:0.6.0") // pulls in suspendo-core + the Postgres JDBC driver
-    implementation("io.github.suspendo-dev:suspendo-ktor:0.6.0")    // pulls in suspendo-core + ktor-server-core
+    implementation("io.github.suspendo-dev:suspendo-core:0.7.0")
+    implementation("io.github.suspendo-dev:suspendo-postgres:0.7.0") // pulls in suspendo-core + the Postgres JDBC driver
+    implementation("io.github.suspendo-dev:suspendo-ktor:0.7.0")    // pulls in suspendo-core + ktor-server-core
 }
 ```
 
@@ -23,7 +23,7 @@ If your project uses a version catalog, pin the version once in `gradle/libs.ver
 
 ```toml
 [versions]
-suspendo = "0.6.0"
+suspendo = "0.7.0"
 
 [libraries]
 suspendo-ktor = { module = "io.github.suspendo-dev:suspendo-ktor", version.ref = "suspendo" }
@@ -32,7 +32,7 @@ suspendo-postgres = { module = "io.github.suspendo-dev:suspendo-postgres", versi
 
 Suspendo keeps its state in journal tables in your Postgres. The
 `suspendo-postgres` module ships the schema as classpath migration resources
-(`db/V1` … `db/V7`) and **never auto-migrates** — you apply them, in order,
+(`db/V1` … `db/V9`) and **never auto-migrates** — you apply them, in order,
 against your database. The workflow engine itself only needs the first one:
 
 ```bash
@@ -43,8 +43,9 @@ psql "$DATABASE_URL" \
 V1 creates the step journal, the timer journal, and the workflow run-header
 table. The later migrations are additive and belong to optional features —
 V2 side effects, V3 schedules, V4 signals, V5 queues, V6 the queue failure
-policy, V7 updates — so apply the ones your application uses (or all of
-them) in order; each feature page names the migration it requires. The
+policy, V7 updates, V8 the retention indexes, V9 outbound events — so apply
+the ones your application uses (or all of them) in order; each feature page
+names the migration it requires. The
 columns and the completion semantics are documented on the
 [Postgres journal](postgres-journal.md) page. `SqliteJournal` needs none of
 this: it provisions and upgrades its own schema on open.

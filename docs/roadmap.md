@@ -144,7 +144,7 @@ Reach:
 - [x] Announcement draft refresh — 0.5.0 ([#126](https://github.com/suspendo-dev/suspendo/issues/126), [announcement.md](announcement.md) — draft only, owner publishes; leads with the queue-worker crash story plus the update round-trip)
 - [x] 0.6.0 release train — release PR [#153](https://github.com/suspendo-dev/suspendo/pull/153) (CHANGELOG flip + version + README), tag `v0.6.0` on 397195b, release run green on the first attempt, repo1 verified (**9 artifacts** with jars and signatures — `suspendo-test` joins, MIT POMs), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.6.0), the next-cycle PR, the examples pin flip, and the docs sweep; the first release carrying retention (with the guarded replay start), the queue operator surface, and the testkit
 
-## M10 — outbound workflow events (done, unreleased — ships in 0.7.0)
+## M10 — outbound workflow events (done, released in 0.7.0)
 
 Mirrors the [M10 milestone](https://github.com/suspendo-dev/suspendo/milestone/10)'s issues.
 
