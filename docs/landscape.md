@@ -38,17 +38,3 @@ workaround-level. The pattern itself is well documented:
   `temporal-kotlin`). Realistic visibility window: ~12–18 months.
 - Positioning must be **coroutine-native, embedded, Ktor-first** — not
   "another job queue" and not competing with Temporal on features.
-
-## Naming decision (2026-11-29)
-
-Style: short coined name (Koin/Clikt school). Collision-checked on GitHub +
-Maven Central:
-
-| Candidate | Verdict |
-|---|---|
-| **Suspendo** (lat. "I suspend") — chosen | clean (max ★1, Maven 0) |
-| Denuo (lat. "anew") | clean (max ★19, Maven 0) |
-| Iterum (lat. "again") | mostly clean (max ★29) |
-| Koban (Koin→Koban / Oban→Koban pun) | clean, but narrows positioning to job queues |
-| ~~Kontinuity~~ | **dead**: [KonTinuity ★22](https://github.com/kyay10/KonTinuity) already is a Kotlin delimited-continuations library |
-| Cairn / Resurgo / Kapsule | crowded / weak / meh |
