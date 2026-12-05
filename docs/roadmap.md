@@ -144,6 +144,14 @@ Reach:
 - [x] Announcement draft refresh — 0.5.0 ([#126](https://github.com/suspendo-dev/suspendo/issues/126), [announcement.md](announcement.md) — draft only, owner publishes; leads with the queue-worker crash story plus the update round-trip)
 - [x] 0.6.0 release train — release PR [#153](https://github.com/suspendo-dev/suspendo/pull/153) (CHANGELOG flip + version + README), tag `v0.6.0` on 397195b, release run green on the first attempt, repo1 verified (**9 artifacts** with jars and signatures — `suspendo-test` joins, MIT POMs), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.6.0), the next-cycle PR, the examples pin flip, and the docs sweep; the first release carrying retention (with the guarded replay start), the queue operator surface, and the testkit
 
+## M10 — outbound workflow events (in progress)
+
+Mirrors the [M10 milestone](https://github.com/suspendo-dev/suspendo/milestone/10)'s issues.
+
+The design decision is settled; the rest of the milestone is **unsliced** — engine slice, SQLite/testkit parity, wiring, guide, and example get filed as M10 issues from D21's contract:
+
+- [x] D21 — outbound workflow events design decision ([#156](https://github.com/suspendo-dev/suspendo/issues/156), [design notes](design-notes.md#core-bets) — GO on an additive opt-in `EventJournal` capability: `WorkflowContext.publishEvent` journaled as a latest-write-wins upsert per `(workflowId, eventName)` (replay-safe by the PK upsert; guarded replay start applies), one additive `suspendo_workflow_events` table (V9; SQLite in place, testkit included), caller-side `Suspendo.pollEvent` as a plain poll with an `after` change-detection bookmark; events are run history — pruned with the run via D20's children list — and a publish always commits before finalization, so a caller reading a terminal header sees the last value)
+
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
