@@ -117,7 +117,7 @@ Mirrors the [M8 milestone](https://github.com/suspendo-dev/suspendo/milestone/8)
 - [x] Update round-trip example — sendUpdate from HTTP, awaitUpdate in the workflow ([#115](https://github.com/suspendo-dev/suspendo/issues/115), examples PR [#16](https://github.com/suspendo-dev/examples/pull/16) — [update-roundtrip](https://github.com/suspendo-dev/examples/tree/main/update-roundtrip): question → pause → answer → both caller handle and workflow complete, kill mid-await → restart → still waiting, deadline → reject, live-verified)
 - [x] 0.5.0 release train — CHANGELOG flip, tag `v0.5.0`, repo1 verified (all 8 artifacts), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.5.0); carries the queue failure policy, `enqueueAndAwait`, and updates-with-result (two additive migrations, V6 + V7)
 
-## M9 — retention, queue ops & reach (done, unreleased — ships in 0.6.0)
+## M9 — retention, queue ops & reach (done, released in 0.6.0)
 
 Mirrors the [M9 milestone](https://github.com/suspendo-dev/suspendo/milestone/9)'s issues.
 
@@ -142,7 +142,7 @@ Reach:
 
 - [x] Publish `suspendo-test` as the 9th Maven Central artifact ([#125](https://github.com/suspendo-dev/suspendo/issues/125), PR [#132](https://github.com/suspendo-dev/suspendo/pull/132) — the testkit joins `publishedModules` with compile-scope Kotest bases and runtime-only internals, proven with a throwaway consumer; it reaches Maven Central with the 0.6.0 release)
 - [x] Announcement draft refresh — 0.5.0 ([#126](https://github.com/suspendo-dev/suspendo/issues/126), [announcement.md](announcement.md) — draft only, owner publishes; leads with the queue-worker crash story plus the update round-trip)
-- [ ] 0.6.0 release train — all M9 issues closed; the release PR (CHANGELOG flip + version 0.6.0 + README), the tag, repo1 verification (9 artifacts — `suspendo-test` joins), the GitHub Release, the next-cycle PR, and the examples/docs sweeps; the first release carrying retention (with the guarded replay start), the queue operator surface, and the testkit
+- [x] 0.6.0 release train — release PR [#153](https://github.com/suspendo-dev/suspendo/pull/153) (CHANGELOG flip + version + README), tag `v0.6.0` on 397195b, release run green on the first attempt, repo1 verified (**9 artifacts** with jars and signatures — `suspendo-test` joins, MIT POMs), [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.6.0), the next-cycle PR, the examples pin flip, and the docs sweep; the first release carrying retention (with the guarded replay start), the queue operator surface, and the testkit
 
 ## Beyond M3 (not scheduled)
 
