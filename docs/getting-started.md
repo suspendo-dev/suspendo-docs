@@ -166,6 +166,7 @@ spec:
 - [Scheduled workflows](scheduled-workflows.md) — code-declared cron and one-shot schedules reconciled at startup, hosted in Ktor or Spring Boot
 - [Signals](signals.md) — durable external events (`awaitSignal` / `sendSignal`) for human-in-the-loop approvals, webhooks, and callbacks
 - [Updates](updates.md) — ask a running workflow a question and await its durable reply (`awaitUpdate` / `replyUpdate`, `Suspendo.sendUpdate` + `UpdateHandle.reply`), no new poller wiring
+- [Outbound events](events.md) — a workflow publishes typed state under a name (`publishEvent`, latest-write-wins) and any caller reads it with a single poll (`Suspendo.pollEvent` with an `after` change-detection bookmark); pruned with the run
 - [Durable queues](queues.md) — FIFO durable workflow dispatch (`Suspendo.enqueue` / `QueueSpec`) with per-queue `maxConcurrency` lease gates, deduplication, and Ktor/Spring Boot hosting
 - [Journal retention](retention.md) — opt-in bounded deletion of terminal-run history (`Suspendo.prune` / `Suspendo.countPrunable`, scheduled prunes in Ktor and Spring Boot), with the operator checklist before enabling it
 - [Exactly-once side effects](side-effects.md) — a write-ahead idempotency primitive (`sideEffect`) for calls that must not run twice, and the operator routes for resolving an unknown outcome

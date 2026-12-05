@@ -151,6 +151,7 @@ Mirrors the [M10 milestone](https://github.com/suspendo-dev/suspendo/milestone/1
 The design decision is settled; the rest of the milestone is **unsliced** — engine slice, SQLite/testkit parity, wiring, guide, and example get filed as M10 issues from D21's contract:
 
 - [x] D21 — outbound workflow events design decision ([#156](https://github.com/suspendo-dev/suspendo/issues/156), [design notes](design-notes.md#core-bets) — GO on an additive opt-in `EventJournal` capability: `WorkflowContext.publishEvent` journaled as a latest-write-wins upsert per `(workflowId, eventName)` (replay-safe by the PK upsert; guarded replay start applies), one additive `suspendo_workflow_events` table (V9; SQLite in place, testkit included), caller-side `Suspendo.pollEvent` as a plain poll with an `after` change-detection bookmark; events are run history — pruned with the run via D20's children list — and a publish always commits before finalization, so a caller reading a terminal header sees the last value)
+- [x] Outbound events guide ([#161](https://github.com/suspendo-dev/suspendo/issues/161), [events.md](events.md) — the three outbound stories compared against `enqueueAndAwait` and `UpdateHandle.reply`, `publishEvent`/`pollEvent` semantics (latest-write-wins, `after` bookmark, the honest `null`), a progress-reporting example, V9 on Postgres and SQLite in-place provisioning, retention, and the not-a-message-bus exclusions)
 
 ## Beyond M3 (not scheduled)
 

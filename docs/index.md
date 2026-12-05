@@ -45,6 +45,7 @@ decision table, see the [comparison page](comparison.md).
 - **Scheduled workflows** — code-declared cron and one-shot schedules, reconciled at startup ([scheduled workflows](scheduled-workflows.md)).
 - **Signals** — crash-safe waits for external events and human approvals ([signals](signals.md)).
 - **Updates** — ask a running workflow a question and await its durable reply ([updates](updates.md)).
+- **Outbound events** — a workflow publishes durable, latest-write-wins state that any caller reads with a single poll ([outbound events](events.md)).
 - **Durable queues** — enqueue from one service, consume durably in another, with a per-queue failure policy ([queues](queues.md)).
 - **Exactly-once side effects** — a write-ahead idempotency primitive for calls that must not run twice ([side effects](side-effects.md)).
 - **Operability** — admin routes, [Micrometer gauges](metrics.md), opt-in [journal retention](retention.md) for terminal-run history, a Spring health indicator, and a [testkit](testkit.md) with virtual time and crash injection.
