@@ -5,7 +5,7 @@
 The `suspendo-spring` module wires Suspendo's worker coroutines into the Spring application lifecycle (design notes, [D6](design-notes.md)): they start at context refresh and drain cleanly on context close — the same drain-aware semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape. The lifecycle starts no adoption loop today: the workers poll a stub that always reports "no work", so nothing is pulled from the journal and no orphaned run is adopted by the lifecycle itself (see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 
 !!! note "Released"
-    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.8.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.8.1`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 ## Plain Spring (no Boot)
 
@@ -37,7 +37,7 @@ Add the starter dependency — it pulls `suspendo-spring` (and
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.8.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.8.1")
 }
 ```
 
@@ -117,7 +117,7 @@ the starter does not force the jar:
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.8.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.8.1")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```

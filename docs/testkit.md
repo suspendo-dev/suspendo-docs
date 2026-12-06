@@ -27,10 +27,10 @@ crashes shouldBe 1
 
 ## Dependency
 
-The testkit ships as a Maven Central artifact since 0.8.0, under the `io.github.suspendo-dev` group:
+The testkit ships as a Maven Central artifact since 0.8.1, under the `io.github.suspendo-dev` group:
 
 ```kotlin
-testImplementation("io.github.suspendo-dev:suspendo-test:0.8.0") // pulls in suspendo-core + the Kotest runner/assertion bases
+testImplementation("io.github.suspendo-dev:suspendo-test:0.8.1") // pulls in suspendo-core + the Kotest runner/assertion bases
 ```
 
 The artifact brings `suspendo-core` and Kotest onto the compile classpath (test code compiles against Kotest spec and assertion types); `kotlinx-coroutines-test` and `kotlinx-serialization-json` are runtime-only internals of the testkit. To build against unreleased library `main` instead, run `./gradlew publishToMavenLocal` in a clone of [suspendo](https://github.com/suspendo-dev/suspendo), add `mavenLocal()` to your repositories, and remove the repository again when you switch back to released versions (see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development)).

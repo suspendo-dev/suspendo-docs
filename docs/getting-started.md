@@ -2,8 +2,8 @@
 
 > From zero to a durable workflow running on your machine.
 
-!!! note "0.8.0 on Maven Central"
-    Suspendo 0.8.0 is published to Maven Central under the `io.github.suspendo-dev` group (MIT license) — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`, `suspendo-micrometer`, `suspendo-detekt`, `suspendo-test`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
+!!! note "0.8.1 on Maven Central"
+    Suspendo 0.8.1 is published to Maven Central under the `io.github.suspendo-dev` group (MIT license) — published modules: `suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-ktor`, `suspendo-spring`, `suspendo-spring-boot-starter`, `suspendo-micrometer`, `suspendo-detekt`, `suspendo-test`; Kotlin packages stay `dev.suspendo.*`. Declare the dependency and go — no bootstrap needed. Building against unreleased library `main` instead? See [Bleeding edge: local development](#bleeding-edge-local-development) at the end of this page.
 
 ## 1. Add the dependency
 
@@ -13,9 +13,9 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-core:0.8.0")
-    implementation("io.github.suspendo-dev:suspendo-postgres:0.8.0") // pulls in suspendo-core + the Postgres JDBC driver
-    implementation("io.github.suspendo-dev:suspendo-ktor:0.8.0")    // pulls in suspendo-core + ktor-server-core
+    implementation("io.github.suspendo-dev:suspendo-core:0.8.1")
+    implementation("io.github.suspendo-dev:suspendo-postgres:0.8.1") // pulls in suspendo-core + the Postgres JDBC driver
+    implementation("io.github.suspendo-dev:suspendo-ktor:0.8.1")    // pulls in suspendo-core + ktor-server-core
 }
 ```
 
@@ -23,7 +23,7 @@ If your project uses a version catalog, pin the version once in `gradle/libs.ver
 
 ```toml
 [versions]
-suspendo = "0.8.0"
+suspendo = "0.8.1"
 
 [libraries]
 suspendo-ktor = { module = "io.github.suspendo-dev:suspendo-ktor", version.ref = "suspendo" }

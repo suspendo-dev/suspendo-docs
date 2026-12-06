@@ -6,7 +6,7 @@ This page is a decision aid, not a feature census: where a competitor wins, the 
 
 ## At a glance
 
-| | Suspendo 0.8.0 | DBOS Transact (Java SDK) | Temporal (Java SDK) |
+| | Suspendo 0.8.1 | DBOS Transact (Java SDK) | Temporal (Java SDK) |
 |---|---|---|---|
 | Runs as | Embedded library inside your JVM process | Embedded library inside your JVM process | External server cluster + worker processes |
 | Infrastructure | Your existing Postgres; SQLite for tests and small deployments | Your Postgres (required — the only backend) | A server cluster with its own persistence database (Cassandra, PostgreSQL, MySQL; SQLite for local dev) |
@@ -64,7 +64,7 @@ DBOS Java ships a Spring Boot starter, jOOQ/JDBI step factories, an admin server
 
 ## Where Suspendo trails today
 
-Stated plainly, as of 0.8.0:
+Stated plainly, as of 0.8.1:
 
 - **Journal retention** — [shipped in 0.8.0](retention.md) ([D20](design-notes.md#core-bets)): opt-in bounded deletion of terminal-run history — dry run, batch prune, a scheduled prune in Ktor and Spring Boot (off by default), admin routes and meters, the retry-vs-prune and run-start races settled ([#140](design-notes.md#core-bets)'s guarded replay start), typed outcomes for callers polling a pruned row. Still trailing: no archival/export of pruned history, no per-workflow retention policies ([D20](design-notes.md#core-bets)'s deferred list), and nothing prunes until an operator turns it on.
 - **Query and update-with-start shapes** — updates-with-result [shipped](updates.md) in 0.5.0 ([D19](design-notes.md#core-bets)), but Temporal's read-only `@QueryMethod` and Update-with-Start have no Suspendo equivalent yet, and a workflow cannot send an update to another workflow (deferred past 0.x in [D19](design-notes.md#core-bets)). Workflow-published events — the DBOS `set_event`/`get_event` shape — are decided in [D21](design-notes.md#core-bets) (M10) but ship nothing yet: callers read status from the run listing instead.
