@@ -2,10 +2,7 @@
 
 > **Worker lifecycle for plain Spring — refresh starts, close drains.**
 
-The `suspendo-spring` module wires Suspendo's workers into the Spring
-application lifecycle (design notes, [D6](design-notes.md)): workers start at
-context refresh and drain cleanly on context close — the same drain-aware
-semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape.
+The `suspendo-spring` module wires Suspendo's worker coroutines into the Spring application lifecycle (design notes, [D6](design-notes.md)): they start at context refresh and drain cleanly on context close — the same drain-aware semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape. The lifecycle starts no adoption loop today: the workers poll a stub that always reports "no work", so nothing is pulled from the journal and no orphaned run is adopted by the lifecycle itself (see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 
 !!! note "Released"
     Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.8.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
@@ -26,9 +23,10 @@ val context = AnnotationConfigApplicationContext(AppConfig::class.java, Suspendo
 - `journal` — a `dev.suspendo.core.Journal` bean, e.g. the
   [PostgresJournal](postgres-journal.md). Required; refresh fails fast
   without it.
-- `suspendoSettings` — a `SuspendoSettings` bean: `workers` (worker
-  coroutines pulling work) and `drainTimeoutMillis` (upper bound for the
-  shutdown drain).
+- `suspendoSettings` — a `SuspendoSettings` bean: `workers` (placeholder
+  worker coroutines — they pull nothing today; no adoption loop is wired,
+  see [Workers today: no adoption loop](#workers-today-no-adoption-loop))
+  and `drainTimeoutMillis` (upper bound for the shutdown drain).
 - `SuspendoSpringConfig` — provided by the module; registers the
   `SuspendoLifecycle` bean.
 
@@ -77,22 +75,31 @@ scan or `registerBean(SuspendoSettings::class.java)` without a supplier), its
 
 | Property | Default | Meaning |
 |---|---|---|
-| `suspendo.workers` | `4` | worker coroutines pulling work |
+| `suspendo.workers` | `4` | placeholder worker coroutines; they pull nothing today (no adoption loop) |
 | `suspendo.drain-timeout-millis` | `30000` | shutdown drain bound, ms |
 
 Under Spring Boot the starter's `@ConfigurationProperties("suspendo")`
 (`SuspendoProperties`) binds the same properties (relaxed binding, plain
 millisecond values) without any settings bean.
 
+## Workers today: no adoption loop
+
+Neither `suspendo-spring` nor the Boot starter starts an adoption loop: the `workers` coroutines poll a stub that always reports "no work", so context refresh starts and context close drains coroutines that process nothing, and no orphaned run is ever adopted by the lifecycle itself. `workers` (default: 4) currently sizes only these placeholder coroutines and the shutdown drain. A host that wants crash recovery starts the real adoption loop itself — a [PostgresWorker](postgres-journal.md#lease-based-recovery) over a `PostgresJournal` on a scope it owns (start at refresh, cancel at close), the loop the [ktor-postgres example](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres) runs:
+
+```kotlin
+val worker = PostgresWorker(journal) {   // the workflow body: suspend WorkflowContext.() -> Unit
+    step("charge") { /* idempotent work */ }
+    step("notify") { /* idempotent work */ }
+}
+scope.launch { worker.run() }            // claims due or lease-expired runs (D5), replays with a lease heartbeat
+```
+
 ## Health
 
 !!! note "Released in 0.2.0"
     The health indicators ship in the released `0.2.0` starter — `SuspendoHealthIndicator` registers out of the box, no bootstrap needed. To build against unreleased library `main` instead, see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
-Suspendo ships a health check ([#50](https://github.com/suspendo-dev/suspendo/issues/50)):
-**UP** when the workers are running *and* the journal answers a lightweight
-read; **DOWN** with details (`workers: stopped`, `journal: unreachable: …`)
-otherwise.
+Suspendo ships a health check ([#50](https://github.com/suspendo-dev/suspendo/issues/50)): **UP** when the worker coroutines are running *and* the journal answers a lightweight read; **DOWN** with details (`workers: stopped`, `journal: unreachable: …`) otherwise. "Running" means the coroutines exist and have not been stopped — they process nothing today (no adoption loop is wired), so a green check asserts liveness, not processing.
 
 A failing poller scan is neither part of this check nor fatal to the poller: each scan loop hosted by `SuspendoLifecycle` delivers a non-cancellation failure of one scan to the poller scope's `CoroutineExceptionHandler` (logged) and keeps scanning on its interval (issue [#174](https://github.com/suspendo-dev/suspendo/issues/174)) — one failed item or schedule tick cannot silently disable queue or schedule processing for the life of the process.
 
@@ -178,7 +185,3 @@ enqueue steps whose workers are already winding down — safe by the journal
 protocol (unfinished steps replay on the next start), only wasteful. Size
 `drainTimeoutMillis` to fit your termination budget; a drain cancelled
 mid-way aborts in-flight steps at the point they reached.
-
-## What comes later
-
-Slice 3+: the real engine claim protocol wired into the workers.
