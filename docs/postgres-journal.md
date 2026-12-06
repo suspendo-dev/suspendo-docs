@@ -110,10 +110,15 @@ and both read back the same recorded payload. A FAILED record is *not*
 terminal: the next attempt's completion supersedes it (failed steps
 re-execute on replay, design note D2).
 
-`fail` upserts unconditionally: a failure replaces whatever was recorded,
-stores `error_message`, `retryable`, and `attempt` (which `lookup` reads back
-on `StepOutcome.Failed`), and clears any result payload. `markRunning` records
-the attempt now in flight: attempt 1 on insert, +1 per replay of a RUNNING
+`fail` upserts absent, RUNNING, and FAILED rows: a failure replaces whatever
+was recorded, stores `error_message`, `retryable`, and `attempt` (which
+`lookup` reads back on `StepOutcome.Failed`), and clears any result payload.
+A COMPLETED row is never overwritten by a failure (issue
+[#177](https://github.com/suspendo-dev/suspendo/issues/177)): a stale worker
+whose lease expired while it was still running can journal its late failure,
+and it is a no-op — the winner's recorded result stands, and the next adoption
+replays it instead of re-executing the step. `markRunning` records the
+attempt now in flight: attempt 1 on insert, +1 per replay of a RUNNING
 step, and a FAILED row returns to RUNNING (failure cleared) when its
 re-execution begins — only a COMPLETED row is left untouched.
 
