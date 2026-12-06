@@ -94,6 +94,8 @@ Suspendo ships a health check ([#50](https://github.com/suspendo-dev/suspendo/is
 read; **DOWN** with details (`workers: stopped`, `journal: unreachable: …`)
 otherwise.
 
+A failing poller scan is neither part of this check nor fatal to the poller: each scan loop hosted by `SuspendoLifecycle` delivers a non-cancellation failure of one scan to the poller scope's `CoroutineExceptionHandler` (logged) and keeps scanning on its interval (issue [#174](https://github.com/suspendo-dev/suspendo/issues/174)) — one failed item or schedule tick cannot silently disable queue or schedule processing for the life of the process.
+
 The check lives in `SuspendoHealth` (`suspendo-spring`, no Boot dependency).
 Its liveness read reuses the journals' existing `StepStatusCounts` capability
 (the [metrics](metrics.md) one) instead of a new protocol method — every

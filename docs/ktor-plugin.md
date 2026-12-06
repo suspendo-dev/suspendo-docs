@@ -31,6 +31,8 @@ install(Suspendo) {
   (design notes, [D20](design-notes.md)), cancelled before the shutdown drain
   (see [Retention: scheduled prune](#retention-scheduled-prune)).
 
+A failing scan never stops a plugin-hosted poller: every scan loop (timers, schedules, signals, queues) delivers a non-cancellation failure of one scan to the plugin scope's `CoroutineExceptionHandler` — logged — and keeps scanning on its interval (issue [#174](https://github.com/suspendo-dev/suspendo/issues/174)), so a database blip can no longer silently disable wake-ups until restart.
+
 ## Shutdown: what happens, in order
 
 When the server stops (`server.stop(gracePeriod, timeout)`), the sequence is:
