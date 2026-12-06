@@ -137,8 +137,7 @@ re-delivers. Timers that came due while the host was down are delivered on
 the first scan after restart. Wire the wake-up side with
 [TimerPoller](timer-poller-wiring.md).
 
-Payloads are `jsonb`: they must be valid JSON, and Postgres normalizes their
-formatting — content is preserved, byte-exact layout is not.
+Payloads are `jsonb`: a payload Postgres accepts is stored as JSON text, and Postgres normalizes its formatting — content is preserved, byte-exact layout is not. Any payload Postgres rejects — text that is not valid JSON, or text containing U+0000 — is stored losslessly as a base64 raw-payload wrapper (`{"dev.suspendo.raw.v1":"…"}`) and unwrapped on every read, so the journal round-trips any `String?` a step completes (issue [#173](https://github.com/suspendo-dev/suspendo/issues/173)).
 
 ## Lease-based recovery
 
