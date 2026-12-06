@@ -17,8 +17,12 @@ on:
 permissions:
   contents: read
 
+# One run at a time per ref: a newer push to the same pull-request branch or
+# to main supersedes that ref's run in progress. A pull-request build must
+# never share a group with main — a constant group name let the first
+# Dependabot pull-request build cancel main's deploy.
 concurrency:
-  group: pages
+  group: docs-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
