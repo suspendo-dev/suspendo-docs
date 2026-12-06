@@ -163,6 +163,10 @@ Orphaned workflows are recovered without a coordinator process
   each claimed workflow via `Suspendo.workflow` (completed steps are skipped;
   `RUNNING`/`FAILED` steps re-execute), and maintains a bounded coroutine
   heartbeat on `LeasePolicy.heartbeatInterval` while the run is executing.
+  The journal you pass is the journal that executes: a `PostgresJournal`
+  subclass is honoured verbatim (the worker never substitutes its own
+  instance), and a subclass whose `leaseDuration` conflicts with the policy's
+  fails fast at worker construction.
 
 ```kotlin
 val journal = PostgresJournal(dataSource, workerId = WorkerId("worker-1"))
