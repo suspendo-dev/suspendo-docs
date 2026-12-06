@@ -549,7 +549,12 @@ CREATE INDEX IF NOT EXISTS suspendo_side_effect_unknown
   auto-migrates** — apply V2 after `V1__create_step_journal.sql` before invoking
   `WorkflowContext.sideEffect`. `created_at` and `updated_at` are written strictly
   by Postgres `now()`; `payload` is `jsonb` (normalized by Postgres, verified by
-  semantic JSON equality per [D13](design-notes.md#core-bets)).
+  semantic JSON equality per [D13](design-notes.md#core-bets)). The payload
+  contract is any `String?`
+  ([#191](https://github.com/suspendo-dev/suspendo/issues/191)): a payload
+  Postgres rejects — not-JSON text, or text containing U+0000 — is stored
+  losslessly under the reserved wrapper key and the lookup returns the exact
+  string resolved.
 - **SQLite (`suspendo-sqlite`):** extends `db/V1__create_sqlite_journal.sql`
   with `CREATE TABLE IF NOT EXISTS suspendo_side_effect_journal` and
   `suspendo_side_effect_unknown`, auto-provisioned idempotently at construction;

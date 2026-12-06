@@ -70,7 +70,7 @@ class SignalPoller(
 | Early signals (`PENDING`) | Signals arriving before the workflow reaches `awaitSignal` persist as `SignalStatus.PENDING` (headerless and `RUNNING` workflow IDs are both signalable so webhook-before-start races work). When the run reaches `awaitSignal`, it consumes the earliest `PENDING` row atomically without yielding. |
 | Deduplication | Passing a non-null `idempotencyKey` enforces uniqueness on `(workflowId, signalName, idempotencyKey)` across **both** `PENDING` and `CONSUMED` rows: retries return `SendSignalResult.Duplicate(originalSignalId)` without inserting a second signal. `null` keys stay at-least-once. |
 | Terminal workflows | Sending a signal to a workflow whose run-header in `suspendo_workflows` is `COMPLETED` or `FAILED` is rejected with `SendSignalResult.WorkflowAlreadyTerminal(workflowId)` — no orphaned `PENDING` row is inserted. |
-| Payloads | Serialized via `StepCodec` (`JsonStepCodec` default, `@Serializable`, semantic JSON equality per [D13](design-notes.md#core-bets), Postgres `jsonb` / SQLite `TEXT`). Schema drift throws `PayloadDecodeException`. |
+| Payloads | Serialized via `StepCodec` (`JsonStepCodec` default, `@Serializable`, semantic JSON equality per [D13](design-notes.md#core-bets), Postgres `jsonb` / SQLite `TEXT`). The payload contract is any `String?` ([#191](https://github.com/suspendo-dev/suspendo/issues/191)): a plain-text payload, or one containing U+0000, is stored losslessly — Postgres keeps it under the reserved wrapper key and every read returns the exact string sent. Schema drift throws `PayloadDecodeException`. |
 
 ### Wait state machine (`suspendo_signal_waits`)
 
