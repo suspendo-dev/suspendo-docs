@@ -80,6 +80,7 @@ public data class PruneResult(
     val signalWaitsDeleted: Int, // suspendo_signal_waits, replies included
     val sideEffectsDeleted: Int, // suspendo_side_effect_journal, never INTENT_RECORDED
     val queueItemsDeleted: Int,  // suspendo_queue_items
+    val eventsDeleted: Int,      // suspendo_workflow_events (D21)
 )
 ```
 
@@ -130,7 +131,7 @@ With [`admin { ... }`](ktor-plugin.md#admin-routes-run-listing-over-http) enable
 
 ### Micrometer meters
 
-With [`suspendo-micrometer`](metrics.md#retention-meters) bound, two meters expose the story: the gauge `suspendo.retention.prunable` (base unit `runs`) re-runs the dry run on every scrape with the retention configured at bind time, and the counter `suspendo.retention.pruned` accumulates what prune loops actually deleted, one series per `table` tag value — `runs`, `steps`, `timers`, `signals`, `signal_waits`, `side_effects`, `queue_items` — all seven created at zero at bind time so the tag domain is visible before the first prune. Under Spring Boot with the [metrics opt-in](metrics.md) (`suspendo.metrics.enabled: true`, a `MeterRegistry` bean present), the retention meters are autoconfigured beside the pruner and the counter feeds itself through the registered `SuspendoPruneListener`; the Ktor loop does not report to the counter yet — bind the `SuspendoRetentionMetrics` binder yourself and call `incrementPruned(result)` if you need the series there. The gauge works the same way on both hosts once bound.
+With [`suspendo-micrometer`](metrics.md#retention-meters) bound, two meters expose the story: the gauge `suspendo.retention.prunable` (base unit `runs`) re-runs the dry run on every scrape with the retention configured at bind time, and the counter `suspendo.retention.pruned` accumulates what prune loops actually deleted, one series per `table` tag value — `runs`, `steps`, `timers`, `signals`, `signal_waits`, `side_effects`, `queue_items`, `events` — all eight created at zero at bind time so the tag domain is visible before the first prune. Under Spring Boot with the [metrics opt-in](metrics.md) (`suspendo.metrics.enabled: true`, a `MeterRegistry` bean present), the retention meters are autoconfigured beside the pruner and the counter feeds itself through the registered `SuspendoPruneListener`; the Ktor loop does not report to the counter yet — bind the `SuspendoRetentionMetrics` binder yourself and call `incrementPruned(result)` if you need the series there. The gauge works the same way on both hosts once bound.
 
 ## What the caller sees
 
