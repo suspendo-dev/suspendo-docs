@@ -2,11 +2,7 @@
 
 > **Worker lifecycle for Ktor — start with the app, drain on shutdown.**
 
-The `suspendo-ktor` module wires Suspendo's workers into the Ktor
-application lifecycle (design notes, [D6](design-notes.md)): workers start
-when the application starts and drain cleanly on shutdown, so a restart never
-interrupts mid-flight steps unnecessarily — the same shape as the Kubernetes
-readiness/drain model.
+The `suspendo-ktor` module wires Suspendo's worker coroutines into the Ktor application lifecycle (design notes, [D6](design-notes.md)): they start when the application starts and drain cleanly on shutdown — the same shape as the Kubernetes readiness/drain model. The plugin starts no adoption loop today: the workers poll a stub that always reports "no work", so nothing is pulled from the journal and no orphaned run is adopted by installing the plugin (see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 
 ## Install
 
@@ -18,9 +14,11 @@ install(Suspendo) {
 }
 ```
 
-- `journal` — the journal (a `dev.suspendo.core.Journal`) every worker polls
-  and appends to. Required; installing without one fails at startup.
-- `workers` — number of worker coroutines pulling work.
+- `journal` — the journal (a `dev.suspendo.core.Journal`) Suspendo operates
+  on: workflows' steps, pollers, and admin routes read and append to it (the
+  placeholder workers poll nothing today). Required; installing without one
+  fails at startup.
+- `workers` — number of placeholder worker coroutines; they pull nothing today (no adoption loop is wired — see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 - `drainTimeout` — upper bound for the shutdown drain.
 - `admin { ... }` — optional; enables the read-only admin routes
   (see [Admin routes](#admin-routes-run-listing-over-http)).
@@ -33,21 +31,25 @@ install(Suspendo) {
 
 A failing scan never stops a plugin-hosted poller: every scan loop (timers, schedules, signals, queues) delivers a non-cancellation failure of one scan to the plugin scope's `CoroutineExceptionHandler` — logged — and keeps scanning on its interval (issue [#174](https://github.com/suspendo-dev/suspendo/issues/174)), so a database blip can no longer silently disable wake-ups until restart.
 
+## Workers today: no adoption loop
+
+The plugin starts no adoption loop: the `workers` coroutines poll a stub that always reports "no work", so no orphaned run is ever adopted by installing the plugin and nothing pulls work from the journal on the plugin's side. `workers` (default: CPU count) currently sizes only these placeholder coroutines and the shutdown drain. A host that wants crash recovery starts the real adoption loop itself — [PostgresWorker](postgres-journal.md#lease-based-recovery) over a `PostgresJournal` on a scope it owns, exactly the loop the [ktor-postgres example](https://github.com/suspendo-dev/examples/tree/main/ktor-postgres) runs alongside the plugin (the example writes that same loop out with the public claim APIs so its adoption log lines stay explicit):
+
+```kotlin
+val worker = PostgresWorker(journal) {   // the workflow body: suspend WorkflowContext.() -> Unit
+    step("charge") { /* idempotent work */ }
+    step("notify") { /* idempotent work */ }
+}
+scope.launch { worker.run() }            // claims due or lease-expired runs (D5), replays with a lease heartbeat
+```
+
 ## Shutdown: what happens, in order
 
 When the server stops (`server.stop(gracePeriod, timeout)`), the sequence is:
 
 1. **Ktor drains requests** — the engine stops the connectors and waits for
    in-flight *requests* up to `gracePeriod` (force-cancelling at `timeout`).
-2. **Suspendo drains work** — Ktor then raises `ApplicationStopping`, and the
-   plugin runs the worker drain inside that handler: stop pulling new work →
-   wait for in-flight steps up to `drainTimeout` → release workers. The
-   handler blocks the stopping thread, so `stop(...)` does not return while
-   workers are alive. With the `timers { ... }` block enabled, the plugin
-   cancels the timer poller *before* this drain, so no new runs are resumed
-   while workers finish — and the `retention { ... }` prune loop (issue
-   [#120](https://github.com/suspendo-dev/suspendo/issues/120)) is cancelled
-   at the same point, before the drain.
+2. **Suspendo drains work** — Ktor then raises `ApplicationStopping`, and the plugin runs the worker drain inside that handler: the worker coroutines stop polling and are released, with the wait bounded by `drainTimeout`. Nothing is in flight from Suspendo's side today (the workers pull no work), so the drain is bounded bookkeeping rather than a step gracedown — its contract matters the day a real claim loop is wired. The handler blocks the stopping thread, so `stop(...)` does not return while the worker coroutines are alive. With the `timers { ... }` block enabled, the plugin cancels the timer poller *before* this drain, so no new runs are resumed while the workers wind down — and the `retention { ... }` prune loop (issue [#120](https://github.com/suspendo-dev/suspendo/issues/120)) is cancelled at the same point, before the drain.
 3. **Backstop** — on `ApplicationStopped` the plugin closes the worker host
    again, so no worker coroutine can outlive the application.
 

@@ -22,9 +22,7 @@ preferred form, below), or you wire a standalone `TimerPoller` yourself (the
 
 ## Plugin-owned wiring (Ktor plugin)
 
-Installing the [Suspendo plugin](ktor-plugin.md) is enough for workers; adding
-the opt-in `timers { ... }` block also gives you the poller — no manual
-subscription, no app-owned scope:
+Installing the [Suspendo plugin](ktor-plugin.md) gives you the plugin-owned worker lifecycle — and nothing more (the workers pull no work today, see [Workers today: no adoption loop](ktor-plugin.md#workers-today-no-adoption-loop)); adding the opt-in `timers { ... }` block also gives you the poller — no manual subscription, no app-owned scope:
 
 ```kotlin
 install(Suspendo) {
@@ -85,12 +83,10 @@ plugin-owned wiring subscribes its handlers so the safe order is automatic:
 1. **The poller stops pulling first** — the plugin's handler cancels the scan
    loop, so no new runs are started during the drain. It cancels the *job*,
    not the scope: runs the poller already resumed keep going.
-2. **Workers drain** — the plugin's drain handler stops workers pulling new
-   work and waits for in-flight steps up to `drainTimeout`.
+2. **Workers drain** — the plugin's drain handler stops the worker coroutines from polling and waits (bounded by `drainTimeout`); the workers pull no work today, so nothing is in flight from Suspendo's worker side.
 3. **The scope cancels last** — at `ApplicationStopped` (after the drain),
-   anything still in flight is cancelled. Safe by the journal protocol: a
-   cancelled step is unfinished, not failed, so its lease expires and a
-   restart re-adopts the run ([D5](design-notes.md#core-bets)).
+   anything still in flight (the runs the poller resumed) is cancelled. Safe by the journal protocol: a
+   cancelled step is unfinished, not failed, so its lease expires and the run stays claimable ([D5](design-notes.md#core-bets)) — re-adopted on restart by a host-run `PostgresWorker`, or re-delivered by the timer scan, since the timer was never consumed.
 
 With the [manual alternative](#manual-alternative-standalone-timerpoller) you
 produce the same order yourself: *subscription order on
@@ -176,13 +172,13 @@ order is the whole shutdown story:
 1. **The poller stops pulling first** — `pollerJob.cancel()` stops the scan
    loop, so no new runs are started during the drain. It cancels the *job*,
    not the scope: runs the poller already resumed keep going.
-2. **Workers drain** — the plugin's handler (next in subscription order)
-   stops workers pulling new work and waits for in-flight steps up to
-   `drainTimeout`.
+2. **Workers drain** — the plugin's handler (next in subscription order) stops the worker coroutines from polling and waits (bounded by `drainTimeout`); the workers pull no work today, so nothing is in flight from Suspendo's worker side.
 3. **The scope cancels last** — anything still in flight is cancelled. Safe
    by the journal protocol: a cancelled step is unfinished, not failed, so
-   its lease expires and a restart re-adopts the run
-   ([D5](design-notes.md#core-bets)).
+   its lease expires and the run stays claimable
+   ([D5](design-notes.md#core-bets)) — re-adopted on restart by a host-run
+   `PostgresWorker`, or re-delivered by the timer scan, since the timer was
+   never consumed.
 
 The reverse order is safe too — a timer that never gets delivered during
 shutdown stays `SCHEDULED` and the first scan after restart delivers it — but
