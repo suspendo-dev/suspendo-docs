@@ -1,0 +1,30 @@
+# Dependabot keeps the docs toolchain and the workflow actions current: one
+# grouped pull request per ecosystem per week. Major versions are ignored on
+# purpose — a new major of the theme or of an action needs a human decision,
+# so those are bumped by hand in a reviewed change.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      pip:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
