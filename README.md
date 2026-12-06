@@ -4,11 +4,13 @@ The documentation site for [Suspendo](https://github.com/suspendo-dev/suspendo) 
 embedded, coroutine-native durable execution for Kotlin ("suspend a step,
 survive a crash"). Published to GitHub Pages at
 [suspendo-dev.github.io/suspendo-docs](https://suspendo-dev.github.io/suspendo-docs/)
-via the `deploy.yml` workflow on every push to `main`.
+via the `deploy.yml` workflow on every push to `main` and on a nightly
+rebuild (the API reference follows the library's latest release). Every pull
+request builds the site with the same `mkdocs build --strict` and link checks.
 
 Built with [mkdocs-material](https://squidfunk.github.io/mkdocs-material/); the API
-reference (Dokka for the eight published modules) is generated from the library
-repository during deploy and served under
+reference (Dokka for the nine published modules) is generated from the library
+repository's latest release tag during deploy and served under
 [/api/](https://suspendo-dev.github.io/suspendo-docs/api/).
 
 ## What's in `docs/`
@@ -28,11 +30,12 @@ decision that produced it.
 ## Build locally
 
 ```bash
-uv run --with mkdocs-material mkdocs build --strict
+uv run --with-requirements requirements.txt mkdocs build --strict
+node .github/scripts/link-check.mjs docs            # internal links: pages and anchors
+node .github/scripts/link-check.mjs docs --external # plus external links (advisory)
 ```
 
-(`uv` is the only tool dependency; Python is provisioned automatically. CI
-runs the same `mkdocs build --strict` gate — warnings fail the build.)
+(`uv` is the only tool dependency; Python is provisioned automatically. `requirements.txt` pins the docs toolchain. CI runs the same `mkdocs build --strict` gate and the internal link check on every pull request — warnings and broken internal links fail the build; the external link check runs on the nightly rebuild only.)
 
 ## Repo conventions
 

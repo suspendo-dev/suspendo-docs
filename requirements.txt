@@ -1,0 +1,3 @@
+# The docs toolchain, pinned. CI installs exactly this file; Dependabot
+# (.github/dependabot.yml) proposes the updates.
+mkdocs-material==9.8.2
