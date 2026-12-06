@@ -65,6 +65,12 @@ What the plugin does with that block:
   logged (`Suspendo timer resumption failed`) and isolated — the scan loop
   keeps scanning, exactly like launching on an app-owned scope in the manual
   wiring.
+- **A failed scan cannot kill the loop either.** A non-cancellation failure of
+  the scan itself (a database blip under `pollDueTimers`) is delivered to the
+  plugin scope's `CoroutineExceptionHandler` (logged, `Suspendo timer
+  resumption failed`) and the loop keeps scanning on its interval (issue
+  [#174](https://github.com/suspendo-dev/suspendo/issues/174)) — one failed
+  scan no longer silently disables timer wake-ups until restart.
 - **Block absent → no poller.** Without `timers { ... }` the plugin starts no
   scan loop — applications without durable sleeps pay nothing.
 
@@ -128,9 +134,9 @@ fun Application.orderModule(journal: Journal, runner: OrderWorkflowRunner) {
             clock = Clock.system,                       // injectable — see checklist
             scanInterval = 1.seconds.toJavaDuration(),  // injectable — see checklist
             resume = { timer ->
-                // Launch, never run inline: a failing `resume` propagates and
-                // stops the scan loop. Launching keeps a crashing run from
-                // taking the poller down.
+                // Launch, never run inline: each run is then its own coroutine,
+                // so a crashing run is logged and isolated — it never takes
+                // the poller down.
                 suspendoScope.launch { runner.run(timer.ref.workflowId.value) }
             },
         ).start(suspendoScope)
@@ -148,11 +154,14 @@ Details that matter:
   all modules have installed and before the engine accepts traffic — the same
   event the [Ktor plugin](ktor-plugin.md) uses to start its workers (and its
   poller).
-- **The `resume` callback launches on a scope.** `TimerPoller` documents that
-  a failing `resume` propagates and stops the loop (restart/backoff policy is
-  worker lifecycle territory, [D6](design-notes.md#core-bets)) — so launch
-  each resumption and keep the scan loop alive. The plugin-owned wiring does
-  this for you.
+- **The `resume` callback launches on a scope.** Launch each resumption as its
+  own coroutine, so a crashing run is logged and isolated on the scope — and
+  since issue [#174](https://github.com/suspendo-dev/suspendo/issues/174) the
+  scan loop itself also survives a failed scan: a non-cancellation failure (a
+  failing `resume`, a database blip) is delivered to the scope's
+  `CoroutineExceptionHandler` and the loop keeps scanning on its interval
+  (restart/backoff policy is worker lifecycle territory,
+  [D6](design-notes.md#core-bets)). The plugin-owned wiring does this for you.
 - **Clock and interval are constructor arguments.** Production passes
   `Clock.system` and a real interval; tests pass a virtual clock (such as
   `VirtualClock` from `suspendo-test`) and drive `pollOnce()` directly or run
@@ -237,9 +246,9 @@ see [SQLite journal](sqlite-journal.md).
   safe to run the poller on a subset of hosts only (coverage, not
   correctness, decides where it runs), and its failure mode is *silent
   lateness* — make scan liveness observable from the host. The plugin-owned
-  wiring logs every failed resumption and exposes the poller's `Job` at
-  `application.attributes[SuspendoTimerPollerJobKey]`; the scan itself is
-  silent.
+  wiring logs every failed resumption and every failed scan (both surface
+  through the scope's `CoroutineExceptionHandler`) and exposes the poller's
+  `Job` at `application.attributes[SuspendoTimerPollerJobKey]`.
 - **Multi-host.** Scans never claim, so several hosts polling the same
   journal can wake the same run concurrently; safety is the journal's job
   (unique step completion, idempotent step bodies —

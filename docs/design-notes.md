@@ -80,6 +80,8 @@ in tests without sleeps.
 a host app (Ktor plugin) can stop pulling new work, finish in-flight steps and
 shut down cleanly — same shape as the K8s readiness/drain model.
 
+**D6 note — a failed scan never stops a poll loop** (issue [#174](https://github.com/suspendo-dev/suspendo/issues/174), 2026-12-06). All four public scan loops (`QueuePoller`, `SchedulePoller`, `SignalPoller`, `TimerPoller`) deliver a non-cancellation failure escaping one `pollOnce` scan to the host scope's `CoroutineExceptionHandler` — the coroutines-idiomatic channel for "an uncaught exception that must not cancel anything": hosts already install handlers that log — and keep scanning on `scanInterval`; in a scope without a handler the job fails exactly as before, and `CancellationException` still cancels the loop.
+
 **D7 — step results are serialized payloads, not memo-only** (resolves open
 question 1, 2026-11-30). A completed step's result is encoded by a `StepCodec`
 into the journal payload (`String?` on `StepOutcome.Completed`); the default
