@@ -83,11 +83,18 @@ install(Suspendo) {
 - `GET {basePath}/runs/{workflowId}` — one run summary.
 - `POST {basePath}/runs/{workflowId}/retry` — clears any expired lease and
   marks failed steps retryable so a worker adopts the run again. Completed
-  steps stay skipped on replay.
+  steps stay skipped on replay. The retry bumps the run header's admin fence
+  (issue #223): a stale writer that saw the run before the retry is fenced
+  off and cannot write into the freshly reopened run.
 - `POST {basePath}/runs/{workflowId}/kill` — marks non-completed steps as
   non-retryable failures (`FAILED`, `retryable = false`, `killed by admin`)
   and clears any expired lease so `claimNext` never adopts the run again.
-  Completed steps are untouched.
+  Completed steps are untouched. A killed run stays dead (issue #223): the
+  kill bumps the run header's monotone admin fence, and any writer that saw
+  the run before the kill is fenced off — its next journaled step write
+  aborts with `WorkflowFenceChangedException` ("the admin verdict stands;
+  re-adopt or retry the run") instead of resurrecting the killed run, and the
+  queue poller's boundary header verdict is skipped the same way.
 
 The same `admin { ... }` block also mounts the queue operator routes over
 `dev.suspendo.core.QueueJournal` (issue #124) — see the

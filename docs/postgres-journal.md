@@ -60,6 +60,7 @@ a third table, `suspendo_workflows`:
 | `workflow_id` | text NOT NULL | primary key — one row per workflow run |
 | `status` | text NOT NULL | `RUNNING` / `COMPLETED` / `FAILED` |
 | `updated_at` | timestamptz NOT NULL | written by `now()` |
+| `fence` | bigint NOT NULL DEFAULT 0 | monotone admin fence (issue #223, migration `V11__run_fence.sql`) — bumped by every admin write; never rerun the migration, `ADD COLUMN ... DEFAULT 0` backfills existing rows |
 
 `PRIMARY KEY (workflow_id, timer_name)` is the uniqueness guarantee behind
 `scheduleTimer`'s replace-on-ref and `markTimerFired`'s transactional
@@ -208,6 +209,8 @@ Lifecycle of the header:
   retry budget). Ordinary replay failures do **not** reach it: a failed step
   stays claimable by the journal's contract (failed is not terminal), so
   automatic retry-by-readoption is preserved.
+
+A killed run stays dead (issue [#223](https://github.com/suspendo-dev/suspendo/issues/223)): every admin write bumps the header's monotone `fence` counter in its own transaction (`ADD COLUMN ... DEFAULT 0` migration `db/V11__run_fence.sql`, `RUN_FENCE_DDL_RESOURCE`, applied after V10 — the module ships it as a resource and never auto-migrates), and the engine's guarded access fences off any writer that saw the run before the write: the invocation's first touch records the fence it observed (`Journal.touchWorkflowHeader` returns a `WorkflowHeaderTouch` carrying the fence, or `null` for no header), and every journaled step write (`markRunning`, `complete`, `fail`) re-touches and compares — a mismatch aborts with `WorkflowFenceChangedException` before the write lands, so a stale writer whose lease expired mid-flight can neither supersede the kill's step marks nor flip the FAILED header back to RUNNING. Admin `retry` bumps the fence too, so a pre-kill stale writer cannot write into a freshly reopened run either; a fresh adoption after the retry anchors at the moved fence and works. Upgrade story: existing rows take `fence = 0`, runs killed before the upgrade stay dead through the claim-scan arm that refuses `"killed by admin"` steps, and fencing begins at the first admin write after the upgrade. The queue poller's boundary header verdict and the worker's `finalizeRun` verdict are fence-checked the same way — a kill that commits under an execution skips the header verdict, the item verdict always commits.
 
 Replay semantics of a completed run: non-completed rows of a run whose header
 reached `COMPLETED` stay in the journal exactly as recorded (an orphaned
