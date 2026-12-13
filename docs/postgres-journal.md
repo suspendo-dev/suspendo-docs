@@ -16,8 +16,25 @@ transaction at the default READ COMMITTED level.
 
 ## Schema
 
-Apply `db/V1__create_step_journal.sql` (classpath resource of the module)
-to your database before use — the library never auto-migrates:
+The module ships the schema as classpath migration resources and never auto-migrates — you apply them, in order, against your database. The full chain, V1 through V11 (each later migration is additive and belongs to an optional feature; apply the ones your application uses, or all of them):
+
+| Migration | Adds | For |
+|---|---|---|
+| `db/V1__create_step_journal.sql` | `suspendo_step_journal`, `suspendo_timer_journal`, and the `suspendo_workflows` run-header — the tables detailed below | the step journal ([D3](design-notes.md#core-bets)), durable timers ([D4](design-notes.md#core-bets)), and the workflow run-header ([D10](workflow-versioning.md)) |
+| `db/V2__create_side_effect_journal.sql` | `suspendo_side_effect_journal` — detailed below | write-ahead side effects ([D12](side-effects.md)) |
+| `db/V3__create_schedules.sql` | `suspendo_schedules` with a partial `suspendo_schedules_due` index over `ACTIVE` rows | scheduled workflows ([D16](scheduled-workflows.md)) |
+| `db/V4__create_signals.sql` | `suspendo_signals` (partial unique idempotency index and partial FIFO `PENDING` index) and `suspendo_signal_waits` (partial `WAITING` and deadline indexes) | external signals ([D17](signals.md)) |
+| `db/V5__create_queue_items.sql` | `suspendo_queue_items` with its deduplication and FIFO claim indexes, item leases gated by Postgres `now()` | durable queues ([D18](queues.md)) |
+| `db/V6__queue_item_failure_policy.sql` | the `attempts` retry counter and the terminal `DEAD` dead-letter state on `suspendo_queue_items` | the queue failure policy (issue [#106](https://github.com/suspendo-dev/suspendo/issues/106)) |
+| `db/V7__update_replies.sql` | the `reply_payload`, `replied_at`, and `expires_at` columns on `suspendo_signals` — an update row is a signal row | updates with result ([D19](updates.md)) |
+| `db/V8__retention_indexes.sql` | the `suspendo_workflows_prunable` and `suspendo_signals_workflow` indexes the prune path scans by | journal retention ([D20](retention.md)) |
+| `db/V9__workflow_events.sql` | `suspendo_workflow_events`, one row per `(workflow_id, event_name)` — the primary key is the upsert target, latest write wins | outbound events ([D21](events.md)) |
+| `db/V10__queue_controls.sql` | no new table — the `priority` and `claimed_at` columns on `suspendo_queue_items` plus the index swap behind priority dispatch, DB-clock rate limits, and bounded-depth rejection | queue controls (issue [#167](https://github.com/suspendo-dev/suspendo/issues/167)) |
+| `db/V11__run_fence.sql` | no new table — one additive column, `suspendo_workflows.fence bigint NOT NULL DEFAULT 0`: every admin write (`kill`, `retry`) bumps it in its own transaction, and the engine's guarded access fences off any writer that saw the run before the write | the admin fence (issue [#223](https://github.com/suspendo-dev/suspendo/issues/223)) |
+
+V6, V7, V10, and V11 are rerunnable — their DDL is `ADD COLUMN IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS`, so re-applying one is a clean no-op (pinned by a double-apply spec, issue [#243](https://github.com/suspendo-dev/suspendo/issues/243)).
+
+Apply `db/V1__create_step_journal.sql` (classpath resource of the module) to your database before use:
 
 | Column | Type | Notes |
 |---|---|---|
@@ -60,7 +77,7 @@ a third table, `suspendo_workflows`:
 | `workflow_id` | text NOT NULL | primary key — one row per workflow run |
 | `status` | text NOT NULL | `RUNNING` / `COMPLETED` / `FAILED` |
 | `updated_at` | timestamptz NOT NULL | written by `now()` |
-| `fence` | bigint NOT NULL DEFAULT 0 | monotone admin fence (issue #223, migration `V11__run_fence.sql`) — bumped by every admin write; never rerun the migration, `ADD COLUMN ... DEFAULT 0` backfills existing rows |
+| `fence` | bigint NOT NULL DEFAULT 0 | monotone admin fence (issue #223, migration `V11__run_fence.sql`) — bumped by every admin write; the migration is rerunnable (`ADD COLUMN IF NOT EXISTS`, so re-applying is a no-op) and `DEFAULT 0` backfills existing rows |
 
 `PRIMARY KEY (workflow_id, timer_name)` is the uniqueness guarantee behind
 `scheduleTimer`'s replace-on-ref and `markTimerFired`'s transactional

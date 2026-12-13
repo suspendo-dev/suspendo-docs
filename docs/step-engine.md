@@ -6,8 +6,8 @@ transforming user code.
 
 ```kotlin
 Suspendo.workflow(WorkflowId("order-1"), journal) {
-    val charge = step("charge", retry = Backoff.exponential()) { paymentGateway.charge(order) }
-    step("notify") { mailer.send(order.email, "paid: $charge") }
+    val charge = step("charge", retry = Backoff.exponential()) { paymentGateway.charge("order-1") } // step payloads are String?
+    step("notify") { mailer.send("alice@example.com", "paid: $charge"); null }
 }
 ```
 
