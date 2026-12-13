@@ -5,10 +5,7 @@ release — these notes exist so design conversations have a concrete anchor.
 
 ## Core bets
 
-**D1 — suspend-first, not annotation-first.** Steps are `suspend` functions
-taken as arguments. No annotation processing, no runtime reflection on user
-classes, no dedicated thread pools. This is the differentiator against every
-JVM competitor (see landscape.md); the whole engine runs on coroutines.
+**D1 — suspend-first, not annotation-first.** Steps are `suspend` functions taken as arguments. No annotation processing, no runtime reflection on user classes, no dedicated thread pools. This is the differentiator against every JVM competitor (see the [market landscape](comparison.md#market-landscape)); the whole engine runs on coroutines.
 
 **D2 — explicit steps, no bytecode magic (v1).** Durability comes from the
 journal, not from transforming user code. Each `step(name) { ... }` call:

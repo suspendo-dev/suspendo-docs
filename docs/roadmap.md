@@ -6,7 +6,7 @@ Per-release changes: [CHANGELOG.md](https://github.com/suspendo-dev/suspendo/blo
 
 ## M0 — research & design (done)
 
-- [x] Niche selection and landscape review ([landscape.md](landscape.md), verified 2026-11-28)
+- [x] Niche selection and landscape review ([comparison.md](comparison.md#market-landscape), verified 2026-11-28)
 - [x] Core design bets ([design-notes.md](design-notes.md))
 
 ## M1 — minimal durable core (done, released in 0.1.0)
@@ -220,7 +220,7 @@ Mirrors the [M14 milestone](https://github.com/suspendo-dev/suspendo/milestone/1
 - [x] The kill-park residual — the kill dead-letters the derived parked item inside its transaction; `retry` re-admits the DEAD item ([#245](https://github.com/suspendo-dev/suspendo/issues/245), PR [#248](https://github.com/suspendo-dev/suspendo/pull/248))
 - [x] The six surviving medium findings from the 2026-12-06 audit — queue verdict guards, schedule verdict classification, SQLite provisioning atomicity, inner-`withTimeout` classification with the audit's direction corrected by probe evidence, `enqueueAndAwait` validation order, rerunnable V6/V7/V10 ([#243](https://github.com/suspendo-dev/suspendo/issues/243), PR [#246](https://github.com/suspendo-dev/suspendo/pull/246); two findings closed as no-longer-reproducing with EXPLAIN/migration evidence)
 - [x] The docs-truth trio — the SQLite README's table list ([#230](https://github.com/suspendo-dev/suspendo/issues/230)), the Postgres README's apply instructions ([#238](https://github.com/suspendo-dev/suspendo/issues/238)), and the retention events series counter (PR [#229](https://github.com/suspendo-dev/suspendo/pull/229))
-- [ ] 0.9.0 release train — release PR [#251](https://github.com/suspendo-dev/suspendo/pull/251) merged (CHANGELOG — the queue-lifecycle release, with the `touchWorkflowHeader` source break called out, version, README), tag `v0.9.0` on 1cb5e54 cut, the gated release run rolling (heavy gate first); remaining: repo1 verification (9 artifacts), the GitHub Release, the docs sweep, the examples pin flip, and the next-cycle PR (`0.10.0-SNAPSHOT` + fresh `Unreleased`)
+- [x] 0.9.0 release train — release PR [#251](https://github.com/suspendo-dev/suspendo/pull/251) merged (CHANGELOG — the queue-lifecycle release, with the `touchWorkflowHeader` source break called out, version, README), tag `v0.9.0` on 1cb5e54 cut, the gated release run green 17/17 ([run 49139890272](https://github.com/suspendo-dev/suspendo/actions/runs/49139890272)), the [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.9.0) published
 
 ## Beyond M3 (not scheduled)
 

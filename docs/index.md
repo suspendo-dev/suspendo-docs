@@ -8,7 +8,7 @@ journaled, and after a crash the workflow resumes from exactly where it
 stopped — completed steps are skipped, not re-run.
 
 !!! note "Status: 0.9.0 on Maven Central"
-    Suspendo 0.9.0 is published under `io.github.suspendo-dev` (MIT license). Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [landscape review](landscape.md) for why this project exists, the [comparison page](comparison.md) for how it stacks up against DBOS Transact and Temporal, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
+    Suspendo 0.9.0 is published under `io.github.suspendo-dev` (MIT license). Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [market landscape](comparison.md#market-landscape) for why this project exists, the [comparison page](comparison.md) for how it stacks up against DBOS Transact and Temporal, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
 
 ## The pitch
 
@@ -39,10 +39,7 @@ Suspendo.workflow(WorkflowId("order-fulfillment"), journal) {
 | Ktor-first | Worker lifecycle plugs into app startup/shutdown (drain-aware) |
 | Kotlin-native | The only durable execution library designed for coroutines from day one |
 
-Every JVM competitor today (Temporal, DBOS, JobRunr, Restate) is
-Java-idiomatic: annotations, blocking lambdas, dedicated thread pools —
-details in the [landscape review](landscape.md). For the feature-by-feature
-decision table, see the [comparison page](comparison.md).
+Every JVM competitor today (Temporal, DBOS, JobRunr, Restate) is Java-idiomatic: annotations, blocking lambdas, dedicated thread pools — details in the [market landscape](comparison.md#market-landscape). For the feature-by-feature decision table, see the [comparison page](comparison.md).
 
 ## What ships
 

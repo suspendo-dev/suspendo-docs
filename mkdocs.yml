@@ -14,6 +14,11 @@ theme:
   features:
     - navigation.sections
     - navigation.instant
+    - navigation.top
+    - navigation.footer
+    - search.suggest
+    - search.highlight
+    - toc.follow
     - content.code.copy
   palette:
     - media: "(prefers-color-scheme: light)"
@@ -35,28 +40,32 @@ markdown_extensions:
   - pymdownx.highlight
 
 nav:
-  - Home: index.md
-  - Getting started: getting-started.md
-  - Landscape: landscape.md
-  - Comparison: comparison.md
-  - Design notes: design-notes.md
-  - Workflow versioning: workflow-versioning.md
-  - Exactly-once side effects: side-effects.md
-  - Scheduled workflows: scheduled-workflows.md
-  - Signals: signals.md
-  - Updates: updates.md
-  - Outbound events: events.md
-  - Durable queues: queues.md
-  - Journal retention: retention.md
-  - Ktor plugin: ktor-plugin.md
-  - Spring integration: spring-integration.md
-  - Testkit: testkit.md
-  - Step engine: step-engine.md
-  - Timer poller wiring: timer-poller-wiring.md
-  - Postgres journal: postgres-journal.md
-  - SQLite journal: sqlite-journal.md
-  - Run listing: run-listing.md
-  - Metrics: metrics.md
-  - Benchmarks: benchmarks.md
-  - Roadmap: roadmap.md
-  - API: https://suspendo-dev.github.io/suspendo-docs/api/
+  - Start here:
+      - Home: index.md
+      - Getting started: getting-started.md
+      - Comparison: comparison.md
+      - Roadmap: roadmap.md
+  - Workflow guides:
+      - Step engine: step-engine.md
+      - Scheduled workflows: scheduled-workflows.md
+      - Signals: signals.md
+      - Updates: updates.md
+      - Outbound events: events.md
+      - Durable queues: queues.md
+      - Exactly-once side effects: side-effects.md
+  - Storage & operations:
+      - Postgres journal: postgres-journal.md
+      - SQLite journal: sqlite-journal.md
+      - Journal retention: retention.md
+      - Timer poller wiring: timer-poller-wiring.md
+      - Metrics: metrics.md
+      - Testkit: testkit.md
+      - Detekt rules: detekt.md
+  - Framework integrations:
+      - Ktor plugin: ktor-plugin.md
+      - Spring integration: spring-integration.md
+  - Architecture & reference:
+      - Design notes: design-notes.md
+      - Workflow versioning: workflow-versioning.md
+      - Benchmarks: benchmarks.md
+      - API: https://suspendo-dev.github.io/suspendo-docs/api/
