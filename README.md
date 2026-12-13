@@ -18,12 +18,12 @@ repository's latest release tag during deploy and served under
 | Section | Pages |
 |---|---|
 | Start here | `index.md`, `getting-started.md`, `comparison.md` (Suspendo vs DBOS vs Temporal) |
-| Core engine | `step-engine.md`, `postgres-journal.md`, `sqlite-journal.md`, `testkit.md`, `benchmarks.md` |
-| Expressiveness | `scheduled-workflows.md`, `signals.md`, `side-effects.md` (D12), `workflow-versioning.md` (D10) |
-| Integrations | `ktor-plugin.md`, `spring-integration.md`, `metrics.md`, `run-listing.md`, `timer-poller-wiring.md` |
-| Design | `design-notes.md` (decisions D1–D18), `landscape.md`, `roadmap.md` |
+| Core engine | `step-engine.md`, `postgres-journal.md`, `sqlite-journal.md`, `retention.md`, `testkit.md`, `benchmarks.md` |
+| Expressiveness | `scheduled-workflows.md`, `signals.md`, `updates.md`, `events.md`, `queues.md`, `side-effects.md` (D12), `workflow-versioning.md` (D10) |
+| Integrations | `ktor-plugin.md`, `spring-integration.md`, `metrics.md`, `detekt.md`, `run-listing.md`, `timer-poller-wiring.md` |
+| Design | `design-notes.md` (decisions D1–D22), `landscape.md`, `roadmap.md` |
 
-The project's operating decisions (D1–D18) live in
+The project's operating decisions (D1–D22) live in
 [design-notes.md](docs/design-notes.md) — each feature page links back to the
 decision that produced it.
 
@@ -53,7 +53,7 @@ node .github/scripts/link-check.mjs docs --external # plus external links (advis
 ## Related repositories
 
 - [suspendo-dev/suspendo](https://github.com/suspendo-dev/suspendo) — the library (operating manual: `AGENTS.md`)
-- [suspendo-dev/examples](https://github.com/suspendo-dev/examples) — `ktor-postgres`, `spring-postgres`, `sqlite-quickstart`, `approval-gate`
+- [suspendo-dev/examples](https://github.com/suspendo-dev/examples) — `ktor-postgres`, `spring-postgres`, `sqlite-quickstart`, `approval-gate`, `queue-worker`, `update-roundtrip`, `events-pipeline`
 
 ## License
 
