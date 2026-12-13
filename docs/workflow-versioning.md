@@ -58,9 +58,7 @@ modes exist:
 
 ### 1.1 Renamed step (`"charge"` → `"charge-card"`)
 
-- **Journal effect:** The old row `(wf, "charge", COMPLETED)` is **orphaned** —
-  nothing in `v2` queries `"charge"` again, though it remains in the table and
-  in [run listings](run-listing.md).
+- **Journal effect:** The old row `(wf, "charge", COMPLETED)` is **orphaned** — nothing in `v2` queries `"charge"` again, though it remains in the table and in [run listings](ktor-plugin.md#admin-routes-run-listing-over-http).
 - **Replay effect:** `step("charge-card")` looks up `(wf, "charge-card")`, gets
   `null`, and **executes the block a second time**. For any step with external
   effects, this violates [D2](design-notes.md#core-bets) ("completed steps are
@@ -558,10 +556,7 @@ val receipt = step<ChargeReceipt>("charge", retry = Backoff.exponential()) {
 }
 ```
 
-`order-42` hits `(order-42, "charge")`, hashes match, skips the block, consumes
-`"remind"`, and runs `"notify"`. If the step name itself *must* change, wait
-until admin [run listing](run-listing.md) shows zero active runs (or defer the
-rename to v2 version routing).
+`order-42` hits `(order-42, "charge")`, hashes match, skips the block, consumes `"remind"`, and runs `"notify"`. If the step name itself *must* change, wait until admin [run listing](ktor-plugin.md#admin-routes-run-listing-over-http) shows zero active runs (or defer the rename to v2 version routing).
 
 ### Scenario 2: Add a step
 

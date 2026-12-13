@@ -11,7 +11,7 @@ val journal = SqliteJournal("jdbc:sqlite:/var/lib/app/suspendo.db")
 ```
 
 The module also implements durable timers ([D4](design-notes.md#core-bets)),
-step leases with claim/renew ([D5](design-notes.md#core-bets)), and the optional capabilities — `StepStatusCounts` (issue #20), `SideEffectJournal` + `SideEffectResolutionOps` ([D12](side-effects.md)), `ScheduleJournal` ([D16](scheduled-workflows.md)), `SignalJournal` + `UpdateJournal` ([D17](signals.md), [D19](updates.md)), `QueueJournal` ([D18](queues.md)), `EventJournal` ([D21](events.md)), and `RetentionOps` ([D20](retention.md)) — it is protocol-complete, not a reduced journal. Two optional capabilities stay Postgres-only: `RunListing` (issue #26, see [run listing](run-listing.md)) and `AdminWriteOps` (admin `kill` / `retry`).
+step leases with claim/renew ([D5](design-notes.md#core-bets)), and the optional capabilities — `StepStatusCounts` (issue #20), `SideEffectJournal` + `SideEffectResolutionOps` ([D12](side-effects.md)), `ScheduleJournal` ([D16](scheduled-workflows.md)), `SignalJournal` + `UpdateJournal` ([D17](signals.md), [D19](updates.md)), `QueueJournal` ([D18](queues.md)), `EventJournal` ([D21](events.md)), and `RetentionOps` ([D20](retention.md)) — it is protocol-complete, not a reduced journal. Two optional capabilities stay Postgres-only: `RunListing` (issue #26, see [run listing](ktor-plugin.md#the-runlisting-capability)) and `AdminWriteOps` (admin `kill` / `retry`).
 
 ## Schema
 
