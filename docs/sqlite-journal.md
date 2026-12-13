@@ -11,21 +11,28 @@ val journal = SqliteJournal("jdbc:sqlite:/var/lib/app/suspendo.db")
 ```
 
 The module also implements durable timers ([D4](design-notes.md#core-bets)),
-step leases with claim/renew ([D5](design-notes.md#core-bets)) and the
-optional `StepStatusCounts` capability — it is protocol-complete, not a
-reduced journal.
+step leases with claim/renew ([D5](design-notes.md#core-bets)), and the optional capabilities — `StepStatusCounts` (issue #20), `SideEffectJournal` + `SideEffectResolutionOps` ([D12](side-effects.md)), `ScheduleJournal` ([D16](scheduled-workflows.md)), `SignalJournal` + `UpdateJournal` ([D17](signals.md), [D19](updates.md)), `QueueJournal` ([D18](queues.md)), `EventJournal` ([D21](events.md)), and `RetentionOps` ([D20](retention.md)) — it is protocol-complete, not a reduced journal. Two optional capabilities stay Postgres-only: `RunListing` (issue #26, see [run listing](run-listing.md)) and `AdminWriteOps` (admin `kill` / `retry`).
 
 ## Schema
 
 Unlike `PostgresJournal`, which ships its DDL and never auto-migrates, the
 embedded backend applies its schema (`db/V1__create_sqlite_journal.sql`,
 every statement `CREATE ... IF NOT EXISTS`) once at construction — zero setup
-is the point of this backend. Two tables:
+is the point of this backend. Nine tables — the one file ships the schema at the final shape the Postgres migration chain reaches after V11 (its V6, V7, V8, V10, and V11 add columns and indexes, never tables); the Postgres migration that introduced each table is noted in parentheses:
 
 | Table | Key | Notes |
 |---|---|---|
-| `suspendo_step_journal` | `(workflow_id, step_name)` | same columns as the Postgres table |
-| `suspendo_timer_journal` | `(workflow_id, timer_name)` | `due_at` + `SCHEDULED`/`FIRED` status |
+| `suspendo_step_journal` (V1) | `(workflow_id, step_name)` | same columns as the Postgres table |
+| `suspendo_timer_journal` (V1) | `(workflow_id, timer_name)` | `due_at` + `SCHEDULED`/`FIRED` status |
+| `suspendo_side_effect_journal` (V2) | `(workflow_id, step_name)` | write-ahead side-effect intents ([D12](side-effects.md)) |
+| `suspendo_workflows` (V1) | `workflow_id` | the workflow run-header |
+| `suspendo_schedules` (V3) | `schedule_id` | scheduled workflows ([D16](scheduled-workflows.md)) |
+| `suspendo_signals` (V4) | `signal_id` | durable external signals ([D17](signals.md)) |
+| `suspendo_signal_waits` (V4) | `(workflow_id, wait_name)` | durable waits and their replies ([D19](updates.md)) |
+| `suspendo_queue_items` (V5) | `item_id` | durable queues ([D18](queues.md)) — carries the failure-policy `attempts` column and the D22 queue controls: enqueue-time `priority`, the `claimed_at` dispatch-rate column, and bounded-depth enqueue rejection |
+| `suspendo_workflow_events` (V9) | `(workflow_id, event_name)` | outbound events ([D21](events.md)) |
+
+Journal files created before the admin fence (issue #223 — a killed run stays dead) are upgraded in place on open, the same `PRAGMA table_info` + `ALTER TABLE ADD COLUMN` mechanism that added the D22 queue-controls columns: `suspendo_workflows` gains `fence INTEGER NOT NULL DEFAULT 0`, every existing row lands at 0, and fencing begins at the first admin write after the upgrade (SQLite runs none — no `AdminWriteOps` capability — so the guarded access always compares equal here).
 
 Storage differences from Postgres (SQLite has no native types for these):
 timestamps are INTEGER epoch milliseconds, booleans are INTEGER 0/1/NULL, and

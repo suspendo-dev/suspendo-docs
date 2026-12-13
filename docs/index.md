@@ -7,17 +7,22 @@ long-running work is split into `suspend` steps, every completed step is
 journaled, and after a crash the workflow resumes from exactly where it
 stopped — completed steps are skipped, not re-run.
 
-!!! note "Status: 0.5.0 on Maven Central"
-    Suspendo 0.5.0 is published under `io.github.suspendo-dev` (MIT license). Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [landscape review](landscape.md) for why this project exists, the [comparison page](comparison.md) for how it stacks up against DBOS Transact and Temporal, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
+!!! note "Status: 0.9.0 on Maven Central"
+    Suspendo 0.9.0 is published under `io.github.suspendo-dev` (MIT license). Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [landscape review](landscape.md) for why this project exists, the [comparison page](comparison.md) for how it stacks up against DBOS Transact and Temporal, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
 
 ## The pitch
 
 ```kotlin
-suspendo.workflow("order-fulfillment") {
-    val order  = step("fetch")  { repo.load(orderId) }
-    val charge = step("charge", retry = Backoff.exponential()) { stripe.charge(order) }
+val journal = PostgresJournal(dataSource) // state lives in your own database
+
+Suspendo.workflow(WorkflowId("order-fulfillment"), journal) {
+    val order  = step("fetch")  { orders.loadJson(orderId) } // step payloads are String? — the order travels as serialized JSON
+    val charge = step("charge", retry = Backoff.exponential()) { gateway.charge(order) } // a retried step must be idempotent
     delayUntil("remind", Duration.ofHours(24))
-    step("notify") { mailer.send(order.email, "paid: ${charge.amount}") }
+    step("notify") {
+        mailer.send(orders.emailOf(orderId), "paid: $charge")
+        null // payloads are String? — this step records nothing
+    }
 }
 // crash anywhere → restart the process → completed steps are skipped,
 // execution resumes at the failed one
@@ -63,7 +68,7 @@ Runnable apps for each of these stories live in the [examples](https://github.co
 | `suspendo-spring` / `suspendo-spring-boot-starter` | Spring worker host, Boot autoconfiguration, health indicator |
 | `suspendo-micrometer` | Micrometer gauges |
 | `suspendo-detekt` | detekt rule set: flags non-deterministic calls in workflow bodies |
-| `suspendo-test` | testkit with virtual time and fault injection — ships in 0.6.0 |
+| `suspendo-test` | testkit with virtual time and fault injection |
 
 ## Community
 
