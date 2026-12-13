@@ -61,7 +61,7 @@ The journal must implement the optional `dev.suspendo.core.StepStatusCounts` cap
 - [SqliteJournal](sqlite-journal.md) counts real SQLite journal rows in one `COUNT ... GROUP BY status` scan (including `RUNNING` attempts and leases);
 - the [testkit](testkit.md) `InMemoryJournal` mirrors its recorded outcomes and never reports `RUNNING` (nothing durable is recorded in-memory).
 
-A journal without `StepStatusCounts` fails fast with `IllegalArgumentException` at construction/binding time instead of registering gauges that would silently report zeros.
+A journal without `StepStatusCounts` fails fast with `UnsupportedOperationException` at construction/binding time instead of registering gauges that would silently report zeros.
 
 ## Standalone and MeterBinder usage
 
