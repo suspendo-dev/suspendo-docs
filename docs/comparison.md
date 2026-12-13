@@ -1,12 +1,12 @@
 # Choosing a durable execution engine in Kotlin
 
-> Suspendo vs DBOS Transact vs Temporal, on the axes that actually decide the choice for a Kotlin team. DBOS and Temporal rows are re-verified against primary sources (their repositories and documentation) on 2026-12-02; Suspendo rows state what ships in **0.5.0**, not what the [roadmap](roadmap.md) plans.
+> Suspendo vs DBOS Transact vs Temporal, on the axes that actually decide the choice for a Kotlin team. DBOS and Temporal rows are re-verified against primary sources (their repositories and documentation) on 2026-12-02; Suspendo rows state what ships in **0.9.0**, not what the [roadmap](roadmap.md) plans.
 
 This page is a decision aid, not a feature census: where a competitor wins, the table says so. For the wider market survey (JobRunr, Restate, db-scheduler, LittleHorse), see the [landscape review](landscape.md); for the reasoning behind each Suspendo mechanism, see the [design notes](design-notes.md#core-bets) (D-numbers below).
 
 ## At a glance
 
-| | Suspendo 0.8.1 | DBOS Transact (Java SDK) | Temporal (Java SDK) |
+| | Suspendo 0.9.0 | DBOS Transact (Java SDK) | Temporal (Java SDK) |
 |---|---|---|---|
 | Runs as | Embedded library inside your JVM process | Embedded library inside your JVM process | External server cluster + worker processes |
 | Infrastructure | Your existing Postgres; SQLite for tests and small deployments | Your Postgres (required — the only backend) | A server cluster with its own persistence database (Cassandra, PostgreSQL, MySQL; SQLite for local dev) |
@@ -26,7 +26,7 @@ This page is a decision aid, not a feature census: where a competitor wins, the 
 
 ## Install and operations footprint
 
-**Suspendo** is eight Maven Central artifacts under `io.github.suspendo-dev` (core, postgres, sqlite, ktor, spring, spring-boot-starter, micrometer, detekt — [getting started](getting-started.md)). There is no service to deploy: the journal lives in the Postgres you already run, and the [DDL](postgres-journal.md) ships as additive classpath resources that you apply in order (V1 for the core, one or two more per optional feature; the library never auto-migrates). For tests — and small single-host deployments — the [SQLite backend](sqlite-journal.md) applies its schema at construction: one dependency, one file, no Docker. A Ktor or Spring Boot app plus the journal tables is the whole footprint; the [Ktor plugin](ktor-plugin.md) wires worker start/drain into the application lifecycle.
+**Suspendo** is nine Maven Central artifacts under `io.github.suspendo-dev` (core, postgres, sqlite, ktor, spring, spring-boot-starter, micrometer, detekt, test — [getting started](getting-started.md)). There is no service to deploy: the journal lives in the Postgres you already run, and the [DDL](postgres-journal.md) ships as additive classpath resources that you apply in order (V1 for the core, one or two more per optional feature; the library never auto-migrates). For tests — and small single-host deployments — the [SQLite backend](sqlite-journal.md) applies its schema at construction: one dependency, one file, no Docker. A Ktor or Spring Boot app plus the journal tables is the whole footprint; the [Ktor plugin](ktor-plugin.md) wires worker start/drain into the application lifecycle.
 
 **DBOS Transact (Java)** is also a JVM library with no orchestrator service — its README states there are "no external dependencies except Postgres". The library auto-migrates a dedicated DBOS schema at startup (~14 system tables: `workflow_status`, `operation_outputs`, `notifications`, `workflow_events`, `queues`, `workflow_schedules`, and more), and its `SystemDatabase` refuses any non-Postgres datasource. A Spring Boot starter ships in the same repository, and DBOS offers an optional hosted Conductor console on top.
 
@@ -64,13 +64,13 @@ DBOS Java ships a Spring Boot starter, jOOQ/JDBI step factories, an admin server
 
 ## Where Suspendo trails today
 
-Stated plainly, as of 0.8.1:
+Stated plainly, as of 0.9.0:
 
-- **Journal retention** — [shipped in 0.8.0](retention.md) ([D20](design-notes.md#core-bets)): opt-in bounded deletion of terminal-run history — dry run, batch prune, a scheduled prune in Ktor and Spring Boot (off by default), admin routes and meters, the retry-vs-prune and run-start races settled ([#140](design-notes.md#core-bets)'s guarded replay start), typed outcomes for callers polling a pruned row. Still trailing: no archival/export of pruned history, no per-workflow retention policies ([D20](design-notes.md#core-bets)'s deferred list), and nothing prunes until an operator turns it on.
+- **Journal retention** — [shipped in 0.6.0](retention.md) ([D20](design-notes.md#core-bets), M9): opt-in bounded deletion of terminal-run history — dry run, batch prune, a scheduled prune in Ktor and Spring Boot (off by default), admin routes and meters, the retry-vs-prune and run-start races settled ([#140](design-notes.md#core-bets)'s guarded replay start), typed outcomes for callers polling a pruned row. Still trailing: no archival/export of pruned history, no per-workflow retention policies ([D20](design-notes.md#core-bets)'s deferred list), and nothing prunes until an operator turns it on.
 - **Query and update-with-start shapes** — updates-with-result [shipped](updates.md) in 0.5.0 ([D19](design-notes.md#core-bets)), but Temporal's read-only `@QueryMethod` and Update-with-Start have no Suspendo equivalent yet, and a workflow cannot send an update to another workflow (deferred past 0.x in [D19](design-notes.md#core-bets)). Workflow-published events — the DBOS `set_event`/`get_event` shape — are decided in [D21](design-notes.md#core-bets) (M10) but ship nothing yet: callers read status from the run listing instead.
 - **Queue polish** — durable queues ship FIFO with concurrency gates, a failure policy (`maxFailures` → terminal `DEAD`), and `enqueueAndAwait`, all since 0.5.0 at the latest; priority, rate limiting, per-worker concurrency caps, partitioned queues, and bounded-depth `enqueue` rejection are recorded as deferred past 0.x in [D18](design-notes.md#core-bets).
 - **Versioning tooling** — append-only discipline plus a [proposed](workflow-versioning.md) schema-hash guardrail; Temporal's patching/worker-versioning and DBOS's patch/application-version machinery have no Suspendo equivalent (deferred to v2 in [D10](workflow-versioning.md)).
-- **Deterministic replay and strict mode** — recorded no-go ([D14](design-notes.md#core-bets)); only an optional detekt rule is a candidate.
+- **Deterministic replay and strict mode** — recorded no-go ([D14](design-notes.md#core-bets)); the opt-in [`suspendo-detekt` static rule](detekt.md) shipped in 0.3.0 and is the only deterministic-replay tooling.
 - **Languages and UI** — Kotlin/JVM only (KMP is a recorded [no-go for now](design-notes.md#core-bets), D15), and there is no web console: observability is the admin routes, Micrometer, and the journal itself.
 
 ## When to choose which

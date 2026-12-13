@@ -163,12 +163,69 @@ Mirrors the [M11 milestone](https://github.com/suspendo-dev/suspendo/milestone/1
 - [x] Queue controls wiring & admin surface — resolved by design: the hosts stay code-declared on `QueueSpec` (which now carries `maxLaunchesPerSecond`), so there is nothing new to wire; admin mutation of live-queue controls is deferred past 0.x (D22)
 - [x] Queue controls guide update ([queues.md](queues.md), docs PR [#89](https://github.com/suspendo-dev/suspendo-docs/pull/89) — the "Queue controls" section with D22's honesty notes: strict-priority starvation, window-edge bursts, single-journal-database rate scope)
 - [x] Queue controls example ([#169](https://github.com/suspendo-dev/suspendo/issues/169), examples PR [#21](https://github.com/suspendo-dev/examples/pull/21) — the queue-worker demo live-verified: a priority jump (enqueued last, claimed between two FIFO items), a bounded-depth refusal (`202` ×4 then `429` with `Refused(queueName=jobs, maxDepth=3, currentDepth=3)`), and a rate throttle (~1.2s spacing under a 1/s cap); crash story intact)
-- [ ] 0.8.0 release train — the release PR (CHANGELOG + version + README), the tag, repo1 verification, the GitHub Release, the next-cycle PR, and the pin flips (`queue-worker` already on `0.8.0-SNAPSHOT` → released coordinates)
+- [x] 0.8.0 release train — release PR [#170](https://github.com/suspendo-dev/suspendo/pull/170) (CHANGELOG with the whole milestone + the stated source break, version, README), tag `v0.8.0` on 1d0fcef, release run green on the first attempt, repo1 verified (9/9 artifacts), the [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.8.0), the docs sweep docs PR [#91](https://github.com/suspendo-dev/suspendo-docs/pull/91) (coordinates, V10 added to the getting-started migration list, the M11 header → released), the examples pin flip examples PR [#22](https://github.com/suspendo-dev/examples/pull/22) (`queue-worker` from Maven-Local `0.8.0-SNAPSHOT` to released coordinates, `events-pipeline` 0.7.0 → 0.8.0), and the next-cycle PR [#171](https://github.com/suspendo-dev/suspendo/pull/171) (`0.9.0-SNAPSHOT` + fresh `Unreleased`)
+
+## M12 — 0.8.1 correctness fixes (done, released in 0.8.1)
+
+Mirrors the [M12 milestone](https://github.com/suspendo-dev/suspendo/milestone/12)'s issues.
+
+Ten defects reproduced in the 2026-12-06 quality audit, each fixed with a failing-first regression test on every backend it touches — every fix carried its docs in the same change:
+
+- [x] Payload round-trip on every Postgres payload column — the lossless raw wrapper + transaction-level retry, a D13 amendment ([#173](https://github.com/suspendo-dev/suspendo/issues/173)/[#191](https://github.com/suspendo-dev/suspendo/issues/191), PRs [#189](https://github.com/suspendo-dev/suspendo/pull/189)/[#194](https://github.com/suspendo-dev/suspendo/pull/194))
+- [x] Poll-loop scan isolation — the shared `launchScanLoop` ([#174](https://github.com/suspendo-dev/suspendo/issues/174), PR [#190](https://github.com/suspendo-dev/suspendo/pull/190))
+- [x] SQLite lease expiry ([#175](https://github.com/suspendo-dev/suspendo/issues/175), PR [#192](https://github.com/suspendo-dev/suspendo/pull/192))
+- [x] SQLite terminal-run claim anti-join — the #60 twin ([#176](https://github.com/suspendo-dev/suspendo/issues/176), PR [#195](https://github.com/suspendo-dev/suspendo/pull/195))
+- [x] `fail` never overwriting COMPLETED ([#177](https://github.com/suspendo-dev/suspendo/issues/177), PR [#193](https://github.com/suspendo-dev/suspendo/pull/193))
+- [x] Backfill executing every claimed tick ([#178](https://github.com/suspendo-dev/suspendo/issues/178), PR [#197](https://github.com/suspendo-dev/suspendo/pull/197))
+- [x] The heartbeat surviving a failed renewal ([#179](https://github.com/suspendo-dev/suspendo/issues/179), PR [#200](https://github.com/suspendo-dev/suspendo/pull/200))
+- [x] A yielded adoption being a sleeping run ([#180](https://github.com/suspendo-dev/suspendo/issues/180), PR [#211](https://github.com/suspendo-dev/suspendo/pull/211))
+- [x] The `workers` docs truth ([#181](https://github.com/suspendo-dev/suspendo/issues/181), PR [#198](https://github.com/suspendo-dev/suspendo/pull/198))
+- [x] The retention events series ([#222](https://github.com/suspendo-dev/suspendo/issues/222), PR [#229](https://github.com/suspendo-dev/suspendo/pull/229))
+- [x] 0.8.1 release train — release PR [#232](https://github.com/suspendo-dev/suspendo/pull/232) (CHANGELOG — the correctness release, version, README), tag `v0.8.1` on fd27857, the gated release run green (the heavy gate proved all floors honestly pass before the tag was cut), repo1 verified (9/9 artifacts), the [GitHub Release](https://github.com/suspendo-dev/suspendo/releases/tag/v0.8.1), the docs sweep docs PR [#104](https://github.com/suspendo-dev/suspendo-docs/pull/104) (coordinates across five pages; historical shipped-in mentions kept), the examples pin flip examples PR [#32](https://github.com/suspendo-dev/examples/pull/32) (`events-pipeline` + `queue-worker` → 0.8.1), and the next-cycle PR [#234](https://github.com/suspendo-dev/suspendo/pull/234) (`0.9.0-SNAPSHOT` + fresh `Unreleased`)
+
+## M13 — honest pipeline & test strength (done)
+
+Mirrors the [M13 milestone](https://github.com/suspendo-dev/suspendo/milestone/13)'s issues.
+
+Docs pipeline:
+
+- [x] PR build gate + nightly + per-ref concurrency + the API reference generated from the latest release tag (docs PRs [#92](https://github.com/suspendo-dev/suspendo-docs/pull/92)/[#96](https://github.com/suspendo-dev/suspendo-docs/pull/96)/[#100](https://github.com/suspendo-dev/suspendo-docs/pull/100)); the `build` check is required on docs main
+
+Library:
+
+- [x] Heavy checks nightly + as a release gate — JDK/OS matrix, per-module PIT timeouts and floors, flake repeater, action-pin audit; the gate blocks `publish` ([#196](https://github.com/suspendo-dev/suspendo/issues/196))
+- [x] Mutation floors measured and re-measured with recorded reasoning — starter 62 ([#207](https://github.com/suspendo-dev/suspendo/issues/207)/[#208](https://github.com/suspendo-dev/suspendo/issues/208) — 6 real gaps killed, equivalents argued), postgres 63 → 65 ([#225](https://github.com/suspendo-dev/suspendo/issues/225)/[#228](https://github.com/suspendo-dev/suspendo/issues/228)/[#233](https://github.com/suspendo-dev/suspendo/issues/233) — the broken 5 s timeout fixed, ~315 survivors classified: 20 robust kills, the rest argued)
+- [x] Coverage floor skips skeleton runs ([#213](https://github.com/suspendo-dev/suspendo/issues/213), PR [#224](https://github.com/suspendo-dev/suspendo/pull/224))
+- [x] The Docker-less Postgres build demands Docker in CI ([#187](https://github.com/suspendo-dev/suspendo/issues/187)/[#206](https://github.com/suspendo-dev/suspendo/issues/206), PR [#212](https://github.com/suspendo-dev/suspendo/pull/212))
+- [x] `Suspendo.VERSION` generated from the build ([#209](https://github.com/suspendo-dev/suspendo/issues/209), PR [#221](https://github.com/suspendo-dev/suspendo/pull/221))
+- [x] Worker journal subclasses honoured ([#205](https://github.com/suspendo-dev/suspendo/issues/205), PR [#220](https://github.com/suspendo-dev/suspendo/pull/220))
+- [x] JDK 25 entry excludes detekt — the in-process invoker cannot leave the daemon JVM (PR [#231](https://github.com/suspendo-dev/suspendo/pull/231))
+- [x] detektTest wired for postgres (PR [#226](https://github.com/suspendo-dev/suspendo/pull/226))
+
+Examples:
+
+- [x] CI builds every example against its pin AND against library main — it caught two real drifts on day one — with a required `ci-ok` and a nightly (examples [#23](https://github.com/suspendo-dev/examples/issues/23))
+
+Dependabot:
+
+- [x] Patch-only for the library's Gradle dependencies; actions bumped by hand from release tags (Dependabot's first SHA-pin proposal was an untagged commit — docs PR [#95](https://github.com/suspendo-dev/suspendo-docs/pull/95) closed; the audit script `.github/scripts/action-pins.mjs` runs nightly)
+
+## M14 — queue lifecycle & durable-wait ergonomics (done, released in 0.9.0)
+
+Mirrors the [M14 milestone](https://github.com/suspendo-dev/suspendo/milestone/14)'s issues.
+
+- [x] The queue terminal contract — the poller owns the run verdict at its invocation boundary (`markWorkflowCompleted`/`markWorkflowFailed` outside any journaled access, so every finished queue run is retention-prunable), a yielded handler parks its item via `QueueJournal.parkItem` on the separate `QueueSpec.yieldRetryDelay` cadence (slot freed, no attempt increment, no `maxFailures`), and admin `retry` requeues the derived originating item ([#216](https://github.com/suspendo-dev/suspendo/issues/216), PR [#240](https://github.com/suspendo-dev/suspendo/pull/240))
+- [x] Stale-writer fencing — a monotone `fence` on the run header (V11 migration, SQLite in place) bumped by every admin write, anchored at an invocation's first touch, re-checked on every journaled step write, typed `WorkflowFenceChangedException`; `touchWorkflowHeader` widened to `WorkflowHeaderTouch?` — a Journal-interface source break called out in the release notes ([#223](https://github.com/suspendo-dev/suspendo/issues/223), PR [#241](https://github.com/suspendo-dev/suspendo/pull/241))
+- [x] The fresh-path claim hole — the expired-lease adoption arm anti-joins terminal headers; the pending arm deliberately unguarded (a capped-retry item is PENDING under a FAILED header legitimately) ([#242](https://github.com/suspendo-dev/suspendo/issues/242), PR [#244](https://github.com/suspendo-dev/suspendo/pull/244))
+- [x] The kill-park residual — the kill dead-letters the derived parked item inside its transaction; `retry` re-admits the DEAD item ([#245](https://github.com/suspendo-dev/suspendo/issues/245), PR [#248](https://github.com/suspendo-dev/suspendo/pull/248))
+- [x] The six surviving medium findings from the 2026-12-06 audit — queue verdict guards, schedule verdict classification, SQLite provisioning atomicity, inner-`withTimeout` classification with the audit's direction corrected by probe evidence, `enqueueAndAwait` validation order, rerunnable V6/V7/V10 ([#243](https://github.com/suspendo-dev/suspendo/issues/243), PR [#246](https://github.com/suspendo-dev/suspendo/pull/246); two findings closed as no-longer-reproducing with EXPLAIN/migration evidence)
+- [x] The docs-truth trio — the SQLite README's table list ([#230](https://github.com/suspendo-dev/suspendo/issues/230)), the Postgres README's apply instructions ([#238](https://github.com/suspendo-dev/suspendo/issues/238)), and the retention events series counter (PR [#229](https://github.com/suspendo-dev/suspendo/pull/229))
+- [ ] 0.9.0 release train — release PR [#251](https://github.com/suspendo-dev/suspendo/pull/251) merged (CHANGELOG — the queue-lifecycle release, with the `touchWorkflowHeader` source break called out, version, README), tag `v0.9.0` on 1cb5e54 cut, the gated release run rolling (heavy gate first); remaining: repo1 verification (9 artifacts), the GitHub Release, the docs sweep, the examples pin flip, and the next-cycle PR (`0.10.0-SNAPSHOT` + fresh `Unreleased`)
 
 ## Beyond M3 (not scheduled)
 
 Recorded design bets — evaluated, not scheduled for implementation:
 
 - Public API consistency — duration types and typed step results ([#131](https://github.com/suspendo-dev/suspendo/issues/131), unsliced): the public API takes `kotlin.time.Duration` for workflow-side timeouts and `java.time.Duration` for `delayUntil`, `QueueSpec.retryDelay` and the poller intervals; `step` returns `String?`; the Micrometer binders throw two different exception types for a missing capability — needs a design note before slicing
-- Strict mode / deterministic replay — [D14](design-notes.md#core-bets) ([#67](https://github.com/suspendo-dev/suspendo/issues/67)): **no-go** on KSP/IR compiler plugins; optional `suspendo-detekt` static rule is the only realistic 0.x-era candidate
+- Strict mode / deterministic replay — [D14](design-notes.md#core-bets) ([#67](https://github.com/suspendo-dev/suspendo/issues/67)): **no-go** on KSP/IR compiler plugins; the Tier-1 `suspendo-detekt` static rule already shipped in 0.3.0 ([detekt.md](detekt.md)), and no stricter enforcement is scheduled
 - KMP evaluation (native workers) — [D15](design-notes.md#core-bets) ([#68](https://github.com/suspendo-dev/suspendo/issues/68)): **no-go for now** (JVM-first through 0.x; minimal `kotlin.time` + native SQLite slice documented if revisited)
