@@ -234,6 +234,8 @@ Terminal outcomes surface in three shapes:
 
 The consumer's own exception does not cross the process boundary — the item row records only the status and the attempt counter — so a producer that needs the cause inspects the consumer workflow (`workflowId` on the exception) or the worker logs. A consumer crash under a failure policy is **not** a producer outcome: the item returns to `PENDING` and the wait keeps polling until the item eventually completes or dead-letters per the [failure policy](#failure-policy-retries-then-dead).
 
+**Both waits also take `kotlin.time.Duration`** ([#252](https://github.com/suspendo-dev/suspendo/issues/252), [D23](design-notes.md#core-bets)): `enqueueAndAwaitOrNull(journal, "invoices", job, timeout = 30.seconds)`. Each twin converts and delegates to the `java.time.Duration` original above and refuses a non-finite duration (`Duration.INFINITE` or its negation) with `IllegalArgumentException`. On the `enqueueAndAwait` twin `pollInterval` is required, so it is passed by name (`pollInterval = 500.milliseconds`): with a default, a call that omits it would be ambiguous between the two overloads. `enqueueAndAwaitOrNull` keeps the default — its required `timeout` already selects the twin. `QueueJournal.retryItem` and `parkItem` accept `kotlin.time.Duration` the same way, as default methods every backend inherits.
+
 ```kotlin
 // Producer side (e.g. an HTTP handler)
 val receipt: Receipt? = Suspendo.enqueueAndAwait<InvoiceJob, Receipt>(
