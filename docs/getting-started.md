@@ -101,6 +101,12 @@ What each piece does:
   and runs orphaned by a dead process are adopted by a `PostgresWorker` via
   Postgres leases ([D5](design-notes.md#core-bets)); that worker wiring
   lives in the [Postgres journal](postgres-journal.md) page.
+- `delayUntil` also takes a `kotlin.time.Duration` — `delayUntil("remind", 24.hours)`
+  with `import kotlin.time.Duration.Companion.hours`
+  ([#252](https://github.com/suspendo-dev/suspendo/issues/252),
+  [D23](design-notes.md#core-bets)): the twin converts and delegates to the
+  `java.time.Duration` original and refuses `Duration.INFINITE` (or its negation)
+  with `IllegalArgumentException`.
 
 ## 3. Wire the workers into Ktor
 

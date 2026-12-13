@@ -84,7 +84,7 @@ public data class PruneResult(
 )
 ```
 
-A negative `retention` or a non-positive `batchSize` fails fast with `IllegalArgumentException`; calling either entry point on a journal that does not implement `RetentionOps` fails fast with `UnsupportedOperationException` (the established optional-capability posture — `PostgresJournal`, `SqliteJournal`, and the testkit `InMemoryJournal` all implement it).
+A negative `retention` or a non-positive `batchSize` fails fast with `IllegalArgumentException`; calling either entry point on a journal that does not implement `RetentionOps` fails fast with `UnsupportedOperationException` (the established optional-capability posture — `PostgresJournal`, `SqliteJournal`, and the testkit `InMemoryJournal` all implement it). Both entry points — and `RetentionOps.prune` / `countPrunable` on the capability itself — also take a `kotlin.time.Duration` ([#252](https://github.com/suspendo-dev/suspendo/issues/252), [D23](design-notes.md#core-bets)): `Suspendo.prune(journal, 7.days)` converts and delegates to the `java.time.Duration` original, and `Duration.INFINITE` (or its negation) fails fast with `IllegalArgumentException`.
 
 ### The scheduled prune is an explicit opt-in
 
