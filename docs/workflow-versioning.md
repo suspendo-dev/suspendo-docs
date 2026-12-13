@@ -1,9 +1,6 @@
 # Workflow versioning (D10 — design proposal)
 
-> **Status:** Design proposal for [#49](https://github.com/suspendo-dev/suspendo/issues/49)
-> (open question 4 in [Design notes](design-notes.md#open-questions)). No engine
-> or schema changes are merged yet; this page frames the problem, weighs the
-> alternatives, and proposes a minimal v1 slice for owner review.
+> **Status:** Design proposal for [#49](https://github.com/suspendo-dev/suspendo/issues/49) (open question 4 in [Design notes](design-notes.md#open-questions)). Part of the proposal already shipped: the `suspendo_workflows` run-header table (workflow-level `RUNNING`/`COMPLETED`/`FAILED` that stops `claimNext` once a run finishes) was pulled forward into 0.2.0 ([#60](https://github.com/suspendo-dev/suspendo/issues/60)), and since 0.9.0 it carries the monotone `fence` column (`V11__run_fence.sql`, the D20 stale-writer amendment, [#223](https://github.com/suspendo-dev/suspendo/issues/223)). Append-only workflow discipline — never rename or delete in-flight steps, only append new ones — is the current 0.x guidance. Still deferred: the D10 v2 tooling — step-schema hash guardrails (Option (b)) and pinned version routing (Option (c)). This page frames the problem, weighs the alternatives, and proposes the v1 slice for that tooling.
 
 **The question:** *I changed workflow or step code between deploys — what
 happens to runs that are already in flight?*
@@ -20,8 +17,11 @@ deploys over live journal rows:
    keyed by `PRIMARY KEY (workflow_id, step_name)` and
    `suspendo_timer_journal` by `PRIMARY KEY (workflow_id, timer_name)`
    ([Postgres journal](postgres-journal.md), [SQLite journal](sqlite-journal.md)).
-   Suspendo stores no step sequence number (`function_id`), no workflow
-   definition version, and no run-level metadata table.
+   Suspendo stores no step sequence number (`function_id`) and no workflow
+   definition version; the only run-level metadata is the `suspendo_workflows`
+   run-header (shipped 0.2.0, [#60](https://github.com/suspendo-dev/suspendo/issues/60);
+   carries the monotone `fence` column since 0.9.0 — see the status banner
+   above), which records workflow-level status, not step-code identity.
 2. **Terminal `COMPLETED` payloads.** Once `(workflow_id, step_name)` reaches
    `COMPLETED`, the row is never overwritten; replay reads back its serialized
    payload (`jsonb` on Postgres, `TEXT` on SQLite) and never re-runs the step
@@ -360,11 +360,13 @@ started it. Two deployment shapes exist:
     workflows use long `delayUntil` sleeps) with no built-in control plane.
   - *Single-JAR router:* Standard rolling deploys, but every breaking change
     duplicates workflow wiring until `v1` drains to zero and can be deleted.
-- **Cost to implementation:** Medium-high. Suspendo currently has **no**
-  workflow-level table (`suspendo_workflows`); runs exist only as step and timer
-  rows. Implementing Option (c) requires adding a run-header table, atomic
-  workflow-start registration, version-filtered `claimNext` / `pollDueTimers` /
-  `RunListing`, and admin tooling to inspect open runs per version.
+- **Cost to implementation:** Medium-high. The `suspendo_workflows` run-header
+  table already exists (shipped 0.2.0, issue
+  [#60](https://github.com/suspendo-dev/suspendo/issues/60)), but it records no
+  version, and runs otherwise exist only as step and timer rows. Implementing
+  Option (c) still requires atomic workflow-start version registration,
+  version-filtered `claimNext` / `pollDueTimers` / `RunListing`, and admin
+  tooling to inspect open runs per version.
 - **Failure modes:**
   - *Version stranding (blue-green):* Scaling down `v1` pods while a 30-day
     `v1` timer is still `SCHEDULED` leaves the workflow unclaimed forever with
