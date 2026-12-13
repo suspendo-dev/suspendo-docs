@@ -1,14 +1,8 @@
 # Exactly-once side effects (D12)
 
-> **Status:** Implemented in [#77](https://github.com/suspendo-dev/suspendo/issues/77)
-> (design proposal [#48](https://github.com/suspendo-dev/suspendo/issues/48),
-> [D12](design-notes.md#core-bets)). Ships `WorkflowContext.sideEffect`,
-> `SideEffectJournal`, `SideEffectRecoveryPolicy`, `SideEffectOutcomeUnknownException`,
-> `SideEffectFailedException`, Postgres V2 DDL (`db/V2__create_side_effect_journal.sql`),
-> SQLite auto-provisioned table, testkit `InMemoryJournal` + `WorkflowRun.sideEffect`,
-> and `AbstractSideEffectJournalContract`. Deferred follow-ups (`SideEffectResolutionOps`
-> lease-guarded admin levers, transactional step-row pairing, admin HTTP routes,
-> Micrometer gauge, `maxKeyAge`, `isOutcomeKnownFailed`) are tracked in Section 5.
+> **Status:** Shipped. The D12 primitive — `WorkflowContext.sideEffect`, `SideEffectJournal`, `SideEffectRecoveryPolicy`, `SideEffectOutcomeUnknownException`, `SideEffectFailedException`, Postgres V2 DDL (`db/V2__create_side_effect_journal.sql`), SQLite auto-provisioned table, testkit `InMemoryJournal` + `WorkflowRun.sideEffect`, and `AbstractSideEffectJournalContract` — landed in 0.3.0 ([#77](https://github.com/suspendo-dev/suspendo/issues/77), design proposal [#48](https://github.com/suspendo-dev/suspendo/issues/48), [D12](design-notes.md#core-bets)).
+>
+> The resolution tooling shipped in 0.4.0 ([#92](https://github.com/suspendo-dev/suspendo/issues/92)): `SideEffectResolutionOps` (lease-guarded `resolveCompleted` / `resolveFailed` / `allowRetry`), the admin HTTP routes, the `suspendo.sideeffects.unknown` Micrometer gauge, and the `maxKeyAge` key-TTL guard. Transactional step-row pairing and `isOutcomeKnownFailed` remain deferred and are tracked in Section 5.
 
 **The question:** *My step charges a credit card, sends an email, or calls a
 third-party payment API — how do I prevent crash recovery, timeouts, and retries
@@ -34,6 +28,39 @@ workflow author choose **fail-closed at-most-once execution safety** by default
 (refuse automatic re-execution and hand the operator the persisted idempotency
 key) or **key-pinned idempotent retry** when the remote API genuinely
 deduplicates by key.
+
+## Quick usage
+
+This section is the short path to a working `sideEffect`; everything below it is the design rationale.
+
+**1. Schema.** The `suspendo_side_effect_journal` table must exist before the first `sideEffect` runs. On Postgres apply the additive migration `db/V2__create_side_effect_journal.sql` (classpath resource `SIDE_EFFECT_JOURNAL_DDL_RESOURCE` in `suspendo-postgres`) after `V1__create_step_journal.sql` — `PostgresJournal` never auto-migrates. On SQLite the table is provisioned automatically when the journal opens; no migration step is needed.
+
+**2. The call.** `sideEffect` journals a write-ahead intent with a pinned idempotency key, runs the block, and records the returned payload. The signature is `sideEffect(name, idempotencyKey = "${workflowId.value}:$name", onUnknownOutcome = SideEffectRecoveryPolicy.FAIL_WITH_MANUAL_RESOLUTION, timeout = KotlinDuration.INFINITE, retry = RetryPolicy.none, maxKeyAge = null, block: suspend (persistedKey: String) -> String?): String?`:
+
+```kotlin
+Suspendo.workflow(WorkflowId("order-42"), journal) {
+    val orderJson = step("load-order") { orders.loadSnapshotJson("order-42") }
+    val chargeId = sideEffect(
+        name = "charge-card",
+        idempotencyKey = "order-42:charge-card",        // optional; default "${workflowId.value}:$name"
+        onUnknownOutcome = SideEffectRecoveryPolicy.FAIL_WITH_MANUAL_RESOLUTION, // default (fail-closed)
+        timeout = 30.seconds,                           // optional; default INFINITE
+        retry = RetryPolicy.none,                       // optional; retry.maxAttempts > 1 requires IDEMPOTENT_RETRY
+        maxKeyAge = 23.hours,                           // optional (0.4.0): refuse intents older than this
+    ) { persistedKey ->
+        paymentGateway.charge(orderJson, idempotencyKey = persistedKey) // payload returned to the workflow
+    }
+    step("send-receipt") { mailer.sendReceipt(orderJson, chargeId) }
+}
+```
+
+`persistedKey` is always the first key committed for `(workflowId, name)` — even if a caller passes a fresh `UUID.randomUUID()` key, replays hand back the original pinned key, never a new one.
+
+**3. Recovery policy.** If a crash, timeout, or error leaves the intent without a recorded outcome (windows W2–W4 below), the default `SideEffectRecoveryPolicy.FAIL_WITH_MANUAL_RESOLUTION` is fail-closed: replay refuses to re-run the block and throws `SideEffectOutcomeUnknownException` carrying the persisted `idempotencyKey`. Opt in to `SideEffectRecoveryPolicy.IDEMPOTENT_RETRY` only when the remote API truly deduplicates by that key — replay and configured retries then re-run the block with the exact persisted key, and `maxKeyAge` escalates back to `SideEffectOutcomeUnknownException` once the persisted intent is older than the guard (e.g., past Stripe's ~24-hour key window).
+
+**4. Resolving an unknown outcome.** `SideEffectOutcomeUnknownException` does not mean the effect failed — it means nobody knows yet. Verify the remote state out of band (e.g., query the provider with the `idempotencyKey`), then record the verdict: `GET {basePath}/side-effects/unknown` lists unresolved intents, and `POST {basePath}/side-effects/{workflowId}/{stepName}/resolve-complete`, `.../resolve-fail`, or `.../allow-retry` apply the operator decision through lease-guarded `SideEffectResolutionOps` (`resolveCompleted` / `resolveFailed` / `allowRetry`, shipped 0.4.0) so an in-flight worker can never race the resolution. The `suspendo.sideeffects.unknown` Micrometer gauge counts intents still awaiting a verdict.
+
+---
 
 ## Why Suspendo's current `step(...)` cannot protect non-idempotent effects
 
@@ -497,6 +524,7 @@ public suspend fun sideEffect(
     onUnknownOutcome: SideEffectRecoveryPolicy = SideEffectRecoveryPolicy.FAIL_WITH_MANUAL_RESOLUTION,
     timeout: KotlinDuration = KotlinDuration.INFINITE,
     retry: RetryPolicy = RetryPolicy.none,
+    maxKeyAge: KotlinDuration? = null, // added in 0.4.0: refuse intents older than this
     block: suspend (persistedKey: String) -> String?,
 ): String?
 ```
@@ -566,9 +594,11 @@ CREATE INDEX IF NOT EXISTS suspendo_side_effect_unknown
 - **Out-of-band operator resolution:** query `suspendo_side_effect_unknown` for
   unresolved `INTENT_RECORDED` rows, verify the remote API using `idempotency_key`,
   and record the resolved verdict via `SideEffectJournal.completeSideEffect(ref, payload)`
-  or `SideEffectJournal.failSideEffect(ref, message)`. Lease-guarded
-  `SideEffectResolutionOps` (`allowRetry` + `AdminWriteResult.LIVE_LEASE`) and
-  transactional step-row pairing remain deferred to a follow-up slice (Section 5).
+  or `SideEffectJournal.failSideEffect(ref, message)` — or, since 0.4.0, through
+  lease-guarded `SideEffectResolutionOps` (`resolveCompleted` / `resolveFailed` /
+  `allowRetry`, returning `SideEffectResolutionResult.LIVE_LEASE` when the run
+  holds an unexpired lease) and its admin HTTP routes; transactional step-row
+  pairing remains deferred to a follow-up slice (Section 5).
 
 ### 3.5 What this primitive explicitly does NOT solve
 
@@ -589,8 +619,10 @@ eliminate it:
 3. **It does not defeat expired remote idempotency-key TTLs.** If a run pauses
    or backs off longer than the remote provider's key window (e.g., >24 hours on
    Stripe API v1), retrying with `persistedKey` under `IDEMPOTENT_RETRY` will be
-   treated by Stripe as a new request. (A future `maxKeyAge: Duration?` guard
-   against `created_at` is noted in Section 5.)
+   treated by Stripe as a new request. (The `maxKeyAge: Duration?` guard against
+   `created_at` shipped in 0.4.0 — pass `maxKeyAge` to `sideEffect` and even
+   `IDEMPOTENT_RETRY` escalates to `SideEffectOutcomeUnknownException` once the
+   persisted intent is older than the guard.)
 4. **It does not guard against payload drift across replays.** If the workflow
    computes a different charge amount or mutable timestamp inside `block` on
    replay, remote idempotency-key validation (like Stripe's parameter check)
@@ -762,18 +794,16 @@ Here is what happens in every failure window after `"load-order"` is `COMPLETED`
   `AbstractSideEffectJournalContract` (D13 semantic JSON equality), and
   `WorkflowRun.sideEffect` crash-injection support in `TestWorkflowEngine`.
 
+### Shipped in M5 (0.4.0, [#92](https://github.com/suspendo-dev/suspendo/issues/92))
+
+- **`SideEffectResolutionOps`** (`suspendo-core`, `suspendo-postgres`, `suspendo-sqlite`, `suspendo-test`) — `listUnknownSideEffects`, `countUnknownSideEffects`, and lease-guarded `resolveCompleted` / `resolveFailed` / `allowRetry` returning `SideEffectResolutionResult` (`RESOLVED` / `NOT_FOUND` / `ALREADY_RESOLVED` / `LIVE_LEASE`); implemented by all three backends and pinned by `AbstractSideEffectJournalContract`.
+- **Admin HTTP routes** (`suspendo-ktor`) — `GET {basePath}/side-effects/unknown` and `POST {basePath}/side-effects/{workflowId}/{stepName}/resolve-complete`, `.../resolve-fail`, and `.../allow-retry` under the `admin { ... }` block.
+- **Micrometer gauge** `suspendo.sideeffects.unknown` (`suspendo-micrometer`) — fails fast when the journal lacks `SideEffectResolutionOps`.
+- **`maxKeyAge` key-TTL guard** — `maxKeyAge: Duration?` on `WorkflowContext.sideEffect` and `WorkflowRun.sideEffect` fails fast with `SideEffectOutcomeUnknownException` even under `IDEMPOTENT_RETRY` when the persisted `INTENT_RECORDED` row is older than `maxKeyAge` (e.g., 23 hours for Stripe API v1).
+
 ### Explicitly deferred (follow-up slices)
 
-- **`SideEffectResolutionOps` + transactional step-row pairing** — lease-guarded
-  `resolveCompleted` / `resolveFailed` / `allowRetry` (matching `AdminWriteOps`
-  with `AdminWriteResult.LIVE_LEASE`) and transactional pairing with
-  `suspendo_step_journal` rows.
-- **Admin HTTP routes** in `suspendo-ktor` / `suspendo-spring` to list
-  `INTENT_RECORDED` rows and invoke resolution operations.
-- **Micrometer gauge** `suspendo.side_effect.unknown` in `suspendo-micrometer`.
-- **Remote key-TTL guard (`maxKeyAge: Duration?`)** — refuse `IDEMPOTENT_RETRY`
-  if `clock.now() - record.createdAt > maxKeyAge` (e.g., 23 hours for Stripe API
-  v1), escalating instead to `SideEffectOutcomeUnknownException`.
+- **Transactional step-row pairing** — pairing a side-effect verdict with the `suspendo_step_journal` row of the step that hosted it in one transaction (the `SideEffectResolutionOps` half of this item shipped in 0.4.0).
 - **Known-failed exception predicate** (`isOutcomeKnownFailed: (Throwable) ->
   Boolean = { false }`) — allowing callers under `FAIL_WITH_MANUAL_RESOLUTION`
   to classify deterministic pre-commit rejections (e.g., HTTP 400 validation or
