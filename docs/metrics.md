@@ -74,14 +74,14 @@ SuspendoMetrics.journalStatusCounts(journal, meterRegistry, Tags.of("journal", "
 SuspendoMetrics.queueGauges(journal, queues, meterRegistry)
 
 // Retention meters — prunable gauge + table-tagged pruned counter (issue #120)
-SuspendoMetrics.retentionMetrics(journal, Duration.ofDays(30), meterRegistry)
+SuspendoMetrics.retentionMetrics(journal, 30.days, meterRegistry)
 
 // Standard Micrometer MeterBinder
 val binder = SuspendoJournalMetrics(journal, Tags.of("journal", "orders"))
 binder.bindTo(meterRegistry)
 val queueBinder = SuspendoQueueMetrics(journal, queues, Tags.of("env", "prod"))
 queueBinder.bindTo(meterRegistry)
-val retentionBinder = SuspendoRetentionMetrics(journal, Duration.ofDays(30))
+val retentionBinder = SuspendoRetentionMetrics(journal, 30.days)
 retentionBinder.bindTo(meterRegistry)
 retentionBinder.incrementPruned(pruneResult) // per completed prune batch
 ```

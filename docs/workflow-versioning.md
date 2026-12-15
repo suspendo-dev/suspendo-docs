@@ -500,7 +500,7 @@ deletions, and mid-run insertions without draining:
 
 All three scenarios start from the same in-flight run (`WorkflowId("order-42")`)
 started on `v1`, which has completed `"fetch"` and `"charge"` and yielded at
-`delayUntil("remind", Duration.ofHours(24))`:
+`delayUntil("remind", 24.hours)`:
 
 ```kotlin
 // v1 workflow
@@ -513,7 +513,7 @@ Suspendo.workflow(WorkflowId("order-42"), journal) {
     val receipt = step<ChargeReceipt>("charge", retry = Backoff.exponential()) {
         gateway.charge(order)
     }
-    delayUntil("remind", Duration.ofHours(24))
+    delayUntil("remind", 24.hours)
     step("notify") { mailer.send(order.email, "paid: ${receipt.txId}"); null }
 }
 ```

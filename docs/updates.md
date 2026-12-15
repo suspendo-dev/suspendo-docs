@@ -123,7 +123,7 @@ routing {
                 call.respond(HttpStatusCode.Conflict, "payment already finished")
             else -> {
                 // Accepted and Duplicate both carry a handle onto the same update row
-                val ack = result.handle.reply<FraudAck>(timeout = Duration.ofSeconds(10))
+                val ack = result.handle.reply<FraudAck>(timeout = 10.seconds)
                 if (ack != null) call.respond(HttpStatusCode.OK, ack)
                 else call.respond(HttpStatusCode.RequestTimeout, "workflow did not reply in time")
             }
@@ -188,7 +188,7 @@ class FraudVerdictController(private val journal: Journal) {
         return when (result) {
             is SendUpdateResult.WorkflowAlreadyTerminal -> ResponseEntity.status(409).build()
             else -> {
-                val ack = result.handle.reply<FraudAck>(timeout = Duration.ofSeconds(10))
+                val ack = result.handle.reply<FraudAck>(timeout = 10.seconds)
                 if (ack != null) ResponseEntity.ok(ack)
                 else ResponseEntity.status(408).build()
             }

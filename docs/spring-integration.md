@@ -163,7 +163,7 @@ Plain Spring (no Boot) opts in by declaring the pruner bean itself — the
 ```kotlin
 @Bean
 fun suspendoRetentionPruner(journal: Journal) =
-    SuspendoRetentionPruner(journal, retention = Duration.ofDays(30))
+    SuspendoRetentionPruner(journal, retention = 30.days)
 ```
 
 Every completed prune batch is reported to `SuspendoPruneListener` beans — the [Micrometer](metrics.md#retention-meters) `suspendo.retention.pruned` counter wires in there.

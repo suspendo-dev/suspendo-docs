@@ -29,6 +29,48 @@ Every call looks up `(workflowId, name)` in the [journal](design-notes.md)
 Because completed steps short-circuit, replaying the same `WorkflowId` after
 a crash resumes from exactly where the run stopped.
 
+## Typed steps
+
+The raw overload above stores and returns the journal's native currency, an opaque `String?`. The typed overload ([D7](design-notes.md#core-bets), [D23](design-notes.md#core-bets)) wraps the same engine with a `StepCodec` so a step's result travels as a real type — a reified form that derives the serializer from `T` (which must be `@Serializable`), and an explicit-serializer form for callers holding a `KSerializer` directly:
+
+```kotlin
+// on WorkflowContext — the receiver of a Suspendo.workflow body
+suspend inline fun <reified T> step(
+    name: String,
+    timeout: kotlin.time.Duration = kotlin.time.Duration.INFINITE,
+    retry: RetryPolicy = RetryPolicy.none,
+    codec: StepCodec = JsonStepCodec(),
+    noinline block: suspend () -> T,
+): T
+
+// explicit-serializer form
+suspend fun <T> step(
+    name: String,
+    serializer: KSerializer<T>,
+    timeout: kotlin.time.Duration = kotlin.time.Duration.INFINITE,
+    retry: RetryPolicy = RetryPolicy.none,
+    codec: StepCodec = JsonStepCodec(),
+    block: suspend () -> T,
+): T
+```
+
+```kotlin
+@Serializable
+data class Order(val id: String, val email: String)
+
+Suspendo.workflow(WorkflowId("order-42"), journal) {
+    val order = step<Order>("fetch") { orders.load(orderId) }
+    // fetch's journaled payload is the codec's JSON: {"id":"order-42","email":"a@b.c"}
+    step("notify") { mailer.send(order.email, "thank you"); null } // raw steps still journal String?
+}
+```
+
+- **The type argument is explicit — and required.** Omitting `<T>` always binds the raw `String?` overload: `step("fetch") { orders.load(orderId) }` with a block returning `Order` reports a `String?` mismatch rather than inferring `T` (Kotlin overload resolution, probed in [D23](design-notes.md#core-bets)); spell it `step<Order>("fetch") { ... }`.
+- **Same engine, same stored JSON ([D2](design-notes.md#core-bets)/[D13](design-notes.md#core-bets)).** The typed step runs through the same step-name registry (`DuplicateStepException`), the same guarded replay lookup, the same retry/timeout path ([D8](design-notes.md#core-bets)/[D11](design-notes.md#core-bets)), and the same admin-fence checks as the raw overload. Encoding runs inside the attempt — an encoding failure is journaled and retried under the step's own `retry` — and the stored payload is the same `Completed` record with [D13](design-notes.md#core-bets) semantic JSON equality. Raw and typed payloads are not interchangeable on one step name: typed `step<String>` stores JSON (`"y"`), the raw overload stores plain text (`y`).
+- **Replay short-circuit returns the decoded value.** A `Completed` record short-circuits the step exactly as before — the recorded payload is decoded and returned, and the block is **never run**. Both the first execution and every replay return `codec.decode(...)`, so workflow code only ever sees values that round-tripped through the journal.
+- **Nulls round-trip only when the type says so.** A nullable type argument carries a valueless completion — `step<Order?>("find") { orders.find(orderId) }` returns `null` on the first run and on every replay — while a `null` payload read as a non-nullable `T` throws `PayloadDecodeException`.
+- **The `step<R>` ↔ `Suspendo.enqueueAndAwait<P, R>` pairing.** A queue consumer that journals its result under an agreed step name — `step<Receipt>("receipt") { receiptService.render(job) }` — pairs with `Suspendo.enqueueAndAwait<InvoiceJob, Receipt>(journal, "invoices", job, resultStepName = "receipt")`: the producer-side wait reads that step's `Completed` payload and decodes it with the same codec convention (see [Durable queues](queues.md#waiting-for-an-items-outcome-enqueueandawait)).
+
 ## Retries and backoff (D8)
 
 Retries are configured per step — the default is `RetryPolicy.none` so every
@@ -122,8 +164,7 @@ cancelled mid-flight, but its partial effects remain (D11).
 - **Step names are unique per workflow run.** Registering the same name twice
   in one invocation fails fast with `DuplicateStepException`. Replays are
   exempt: each invocation tracks its own names.
-- **Payloads are `String?` in M1** — a payload codec (open question 1, being
-  resolved in D7) slots in as an overload without changing this signature.
+- **The raw payload stays `String?`** — typed results ride the `step<T>` overload (see [Typed steps](#typed-steps)) without changing the raw signature.
 - **No blocking calls** — the engine is `suspend` end to end over the
   `Journal` protocol (D1); engine unit tests run against the in-memory journal
   with no IO.
@@ -136,7 +177,7 @@ A sleep is a journaled timer, not a parked coroutine
 ```kotlin
 Suspendo.workflow(WorkflowId("order-1"), journal) {
     step("charge") { paymentGateway.charge(order) }
-    delayUntil("remind", Duration.ofHours(24))
+    delayUntil("remind", 24.hours)
     step("remind-customer") { mailer.remind(order) }
 }
 ```
