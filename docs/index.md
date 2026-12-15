@@ -18,8 +18,8 @@ import kotlin.time.Duration.Companion.hours
 val journal = PostgresJournal(dataSource) // state lives in your own database
 
 Suspendo.workflow(WorkflowId("order-fulfillment"), journal) {
-    val order  = step<Order>("fetch")  { """{"email":"ada@example.com","total":49.9}""" } // typed step results — journaled as JSON, decoded into T on replay
-    val charge = step<Charge>("charge", retry = Backoff.exponential()) { """{"authorized":true,"amount":49.9}""" } // a retried step must be idempotent
+    val order  = step<Order>("fetch")  { Order(email = "ada@example.com", total = 49.9) } // typed step results — journaled as JSON, decoded into T on replay
+    val charge = step<Charge>("charge", retry = Backoff.exponential()) { Charge(authorized = true, amount = 49.9) } // a retried step must be idempotent
     delayUntil("remind", 24.hours)
     step("notify") {
         mailer.send(order.email, "paid: ${charge.amount}")
