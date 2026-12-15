@@ -46,9 +46,9 @@ The **backend clock only**. Postgres computes the cutoff as `now() - retention` 
 `Suspendo.countPrunable(journal, retention)` answers, without deleting anything, how many terminal runs a cutoff would prune right now — the cheap candidate count. Always run it before the first real prune, and re-run it after config changes:
 
 ```kotlin
-import java.time.Duration
+import kotlin.time.Duration.Companion.days
 
-val prunable: Int = Suspendo.countPrunable(journal, retention = Duration.ofDays(7))
+val prunable: Int = Suspendo.countPrunable(journal, retention = 7.days)
 ```
 
 ### The batch loop
@@ -58,13 +58,14 @@ val prunable: Int = Suspendo.countPrunable(journal, retention = Duration.ofDays(
 ```kotlin
 import dev.suspendo.core.DEFAULT_PRUNE_BATCH_SIZE
 import dev.suspendo.core.PruneResult
+import kotlin.time.Duration.Companion.days
 
 // One bounded batch — default batch size 100 (DEFAULT_PRUNE_BATCH_SIZE)
-val result: PruneResult = Suspendo.prune(journal, retention = Duration.ofDays(7))
+val result: PruneResult = Suspendo.prune(journal, retention = 7.days)
 
 // Drain: repeat until a batch prunes fewer runs than its size
 while (true) {
-    val batch = Suspendo.prune(journal, Duration.ofDays(7))
+    val batch = Suspendo.prune(journal, 7.days)
     if (batch.prunedRuns < DEFAULT_PRUNE_BATCH_SIZE) break
 }
 ```

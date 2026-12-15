@@ -52,7 +52,7 @@ this: it provisions and upgrades its own schema on open.
 
 ## 2. Your first durable workflow
 
-The pitch workflow with the real M1 API. Every completed step is journaled;
+The pitch workflow with the real API. Every completed step is journaled;
 after a crash, replaying the same `WorkflowId` skips completed steps and
 resumes exactly where the run stopped:
 
@@ -61,22 +61,24 @@ import dev.suspendo.core.Backoff
 import dev.suspendo.core.Suspendo
 import dev.suspendo.core.WorkflowId
 import dev.suspendo.postgres.PostgresJournal
-import java.time.Duration
+import kotlinx.serialization.Serializable
+import kotlin.time.Duration.Companion.hours
 import javax.sql.DataSource
+
+@Serializable
+data class Order(val id: String, val email: String)
 
 // a pooled DataSource — HikariCP or whatever pool your host provides
 val journal = PostgresJournal(dataSource)
 
 Suspendo.workflow(WorkflowId("order-42"), journal) {
-    val order = step("fetch") {
-        orders.loadJson(orderId) // a step's payload is String? — the order travels as serialized JSON
-    }
+    val order = step<Order>("fetch") { orders.load(orderId) } // typed step — the order travels as codec JSON
     val charge = step("charge", retry = Backoff.exponential()) {
         gateway.charge(order) // must be idempotent — retries re-run the body
     }
-    delayUntil("remind", Duration.ofHours(24)) // journaled timer — the run yields here
+    delayUntil("remind", 24.hours) // journaled timer — the run yields here
     step("notify") {
-        mailer.send(orders.emailOf(orderId), "paid: $charge")
+        mailer.send(order.email, "paid: $charge")
         null
     }
 }
@@ -88,25 +90,8 @@ What each piece does:
   Steps already recorded as completed for this `WorkflowId` return their
   journaled payloads without re-running — the execution/retry contract is on
   the [step engine](step-engine.md) page.
-- `step(name) { block }` journals the block's `String?` result under
-  `(workflowId, name)`. `retry = Backoff.exponential()` opts this step into
-  3 attempts with exponential backoff; the default is `RetryPolicy.none` —
-  retries are opt-in per step, because a retried step must be idempotent
-  ([D8](design-notes.md#core-bets)).
-- `delayUntil(name, java.time.Duration)` is a durable sleep
-  ([D4](design-notes.md#core-bets)): it journals a timer and **ends the
-  invocation** with `WorkflowYieldedException` — nothing is parked, no
-  coroutine sleeps. A `TimerPoller` re-invokes the workflow when the timer
-  comes due (the mechanics are on the [step engine](step-engine.md) page),
-  and runs orphaned by a dead process are adopted by a `PostgresWorker` via
-  Postgres leases ([D5](design-notes.md#core-bets)); that worker wiring
-  lives in the [Postgres journal](postgres-journal.md) page.
-- `delayUntil` also takes a `kotlin.time.Duration` — `delayUntil("remind", 24.hours)`
-  with `import kotlin.time.Duration.Companion.hours`
-  ([#252](https://github.com/suspendo-dev/suspendo/issues/252),
-  [D23](design-notes.md#core-bets)): the twin converts and delegates to the
-  `java.time.Duration` original and refuses `Duration.INFINITE` (or its negation)
-  with `IllegalArgumentException`.
+- `step(name) { block }` journals the block's result under `(workflowId, name)`; the typed `step<Order>("fetch")` overload encodes it through the step codec, so `order` is a real `Order` rather than a `String?` JSON blob — the raw overload keeps the `String?` payload (see [Typed steps](step-engine.md#typed-steps)). `retry = Backoff.exponential()` opts this step into 3 attempts with exponential backoff; the default is `RetryPolicy.none` — retries are opt-in per step, because a retried step must be idempotent ([D8](design-notes.md#core-bets)).
+- `delayUntil(name, duration)` is a durable sleep ([D4](design-notes.md#core-bets)): it journals a timer and **ends the invocation** with `WorkflowYieldedException` — nothing is parked, no coroutine sleeps. The `duration` above is spelled `24.hours` (`kotlin.time.Duration`, [#252](https://github.com/suspendo-dev/suspendo/issues/252), [D23](design-notes.md#core-bets)); the original `java.time.Duration` overload still compiles, and the `kotlin.time.Duration` twin refuses a non-finite duration — `Duration.INFINITE` (or its negation) — upfront with `IllegalArgumentException`. A `TimerPoller` re-invokes the workflow when the timer comes due (the mechanics are on the [step engine](step-engine.md) page), and runs orphaned by a dead process are adopted by a `PostgresWorker` via Postgres leases ([D5](design-notes.md#core-bets)); that worker wiring lives in the [Postgres journal](postgres-journal.md) page.
 
 ## 3. Wire the workers into Ktor
 

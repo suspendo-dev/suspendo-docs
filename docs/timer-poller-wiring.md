@@ -128,7 +128,7 @@ fun Application.orderModule(journal: Journal, runner: OrderWorkflowRunner) {
         pollerJob = TimerPoller(
             journal = journal,
             clock = Clock.system,                       // injectable — see checklist
-            scanInterval = 1.seconds.toJavaDuration(),  // injectable — see checklist
+            scanInterval = 1.seconds,                   // injectable — see checklist
             resume = { timer ->
                 // Launch, never run inline: each run is then its own coroutine,
                 // so a crashing run is logged and isolated — it never takes
