@@ -7,21 +7,23 @@ long-running work is split into `suspend` steps, every completed step is
 journaled, and after a crash the workflow resumes from exactly where it
 stopped — completed steps are skipped, not re-run.
 
-!!! note "Status: 0.9.0 on Maven Central"
-    Suspendo 0.9.0 is published under `io.github.suspendo-dev` (MIT license). Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [market landscape](comparison.md#market-landscape) for why this project exists, the [comparison page](comparison.md) for how it stacks up against DBOS Transact and Temporal, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
+!!! note "Status: 0.10.0 on Maven Central"
+    Suspendo 0.10.0 is published under `io.github.suspendo-dev` (MIT license). Start with the [getting-started guide](getting-started.md) to run a durable workflow, the [market landscape](comparison.md#market-landscape) for why this project exists, the [comparison page](comparison.md) for how it stacks up against DBOS Transact and Temporal, the [design notes](design-notes.md) for how it works, and the [roadmap](roadmap.md) for what ships next.
 
 ## The pitch
 
 ```kotlin
+import kotlin.time.Duration.Companion.hours
+
 val journal = PostgresJournal(dataSource) // state lives in your own database
 
 Suspendo.workflow(WorkflowId("order-fulfillment"), journal) {
-    val order  = step("fetch")  { orders.loadJson(orderId) } // step payloads are String? — the order travels as serialized JSON
-    val charge = step("charge", retry = Backoff.exponential()) { gateway.charge(order) } // a retried step must be idempotent
-    delayUntil("remind", Duration.ofHours(24))
+    val order  = step<Order>("fetch")  { """{"email":"ada@example.com","total":49.9}""" } // typed step results — journaled as JSON, decoded into T on replay
+    val charge = step<Charge>("charge", retry = Backoff.exponential()) { """{"authorized":true,"amount":49.9}""" } // a retried step must be idempotent
+    delayUntil("remind", 24.hours)
     step("notify") {
-        mailer.send(orders.emailOf(orderId), "paid: $charge")
-        null // payloads are String? — this step records nothing
+        mailer.send(order.email, "paid: ${charge.amount}")
+        null // raw payloads are String? — this step records nothing
     }
 }
 // crash anywhere → restart the process → completed steps are skipped,
