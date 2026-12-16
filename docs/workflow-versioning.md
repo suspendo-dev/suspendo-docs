@@ -1,6 +1,6 @@
-# Workflow versioning (D10 — design proposal)
+# Workflow versioning (D10)
 
-> **Status:** Design proposal for [#49](https://github.com/suspendo-dev/suspendo/issues/49), **decided as [D10 v2](design-notes.md#core-bets) on 2026-12-16 for [milestone 16](https://github.com/suspendo-dev/suspendo/milestone/16)**. Part of the proposal already shipped: the `suspendo_workflows` run-header table (workflow-level `RUNNING`/`COMPLETED`/`FAILED` that stops `claimNext` once a run finishes) was pulled forward into 0.2.0 ([#60](https://github.com/suspendo-dev/suspendo/issues/60)), and since 0.9.0 it carries the monotone `fence` column (`V11__run_fence.sql`, the D20 stale-writer amendment, [#223](https://github.com/suspendo-dev/suspendo/issues/223)). Append-only workflow discipline — never rename or delete in-flight steps, only append new ones — remains the 0.x guidance. **Now decided (D10 v2):** the Option (b)-lite guardrails are GO and default-on for new runs — a nullable per-step `schema_hash` on `suspendo_step_journal` recorded with every `COMPLETED` completion (additive rerunnable `V12` migration; hashed from the decoded `SerialDescriptor` shape — or the `raw` token — so D13-wrapped payloads are unaffected), compared on replay of a `COMPLETED` step before decode under `SchemaMismatchPolicy` (`WARN_AND_CONTINUE` default with structured warning + `suspendo.step.schema.mismatch` counter; `FAIL_FAST` throwing `StepSchemaMismatchException`; `IGNORE` as the escape hatch), `version: Int = 1` on `step(...)` as the intentional-bump knob; annotations, a new detekt rule, compatibility registries, and automatic upcasting are no-go. **Still deferred:** version routing — Option (c)'s pinned-version remainder (`workflow_type`/`workflow_version` run-header columns, the single-JAR `versionedWorkflow` router, blue-green pinning) — explicitly rejected for 0.x, revisited only when multi-week workflows demand structural rewrites. This page frames the problem, weighs the alternatives, and documents the reasoning behind the decision; sections 4–6 describe the decided v1 slice ahead of its implementation in milestone 16.
+> **Status:** Decided as [D10 v2](design-notes.md#core-bets) on 2026-12-16 for [milestone 16](https://github.com/suspendo-dev/suspendo/milestone/16) and **shipped on the 0.11.0 train** — the guardrails below are engine behavior, not a proposal (recording: [#267](https://github.com/suspendo-dev/suspendo/issues/267), the replay check: [#268](https://github.com/suspendo-dev/suspendo/issues/268), the ops surface: [#269](https://github.com/suspendo-dev/suspendo/issues/269), this docs sweep: [#270](https://github.com/suspendo-dev/suspendo/issues/270)). Shipped: a nullable per-step `schema_hash` on `suspendo_step_journal` recorded with every `COMPLETED` completion — SHA-256 over the decoded `SerialDescriptor` shape (or the `raw` token), so D13-wrapped payloads hash identically — carried by the additive rerunnable `V12` migration on Postgres and by the SQLite schema resource with in-place upgrades for existing files; a replay-time compatibility check on the `COMPLETED` lookup, before decode, under `SchemaMismatchPolicy` (`WARN_AND_CONTINUE` default with a structured warning + the `suspendo.step.schema.mismatch` counter; `FAIL_FAST` throwing `StepSchemaMismatchException`; `IGNORE` as the escape hatch); `version: Int = 1` on the typed `step` overloads as the intentional-bump knob (the raw overload records version 1); and the policy plumbed through `Suspendo.workflow` (`schemaMismatchPolicy` + `onSchemaMismatch`), the Ktor plugin settings, and the Spring `suspendo.schema-mismatch-policy` property. Run-header lineage: `suspendo_workflows` shipped 0.2.0 ([#60](https://github.com/suspendo-dev/suspendo/issues/60)) and carries the monotone `fence` column since 0.9.0 (`V11__run_fence.sql`, the D20 stale-writer amendment, [#223](https://github.com/suspendo-dev/suspendo/issues/223)). Append-only workflow discipline — never rename or delete in-flight steps, only append new ones — remains the 0.x guidance; annotations, a new detekt rule, compatibility registries, and automatic upcasting are no-go. **Still deferred beyond 0.x:** version routing — Option (c)'s pinned-version remainder (`workflow_type`/`workflow_version` run-header columns, the single-JAR `versionedWorkflow` router, blue-green pinning). This page frames the problem (sections 1–2), records the option analysis behind the decision (section 3), and documents the shipped contract (section 4) with worked examples (section 5).
 
 **The question:** *I changed workflow or step code between deploys — what
 happens to runs that are already in flight?*
@@ -42,10 +42,7 @@ operations/events and fail fast if replay emits a different command at index
 - **More forgiving by accident** for a few edits: appending a new step at the
   tail of a workflow, or refactoring non-step Kotlin logic without altering step
   names or payload shapes, works without any patching ceremony.
-- **More dangerous by silence** for structural and semantic edits: because there
-  is no sequence check and no recorded schema fingerprint, breaking changes
-  rarely fail fast at the replay boundary — they silently re-execute side
-  effects, decode stale payloads, or strand rows in recovery loops.
+- **More dangerous by silence** for structural and semantic edits: because there is no sequence check, breaking changes never fail fast the way positional engines do. The shipped D10 v2 guardrails narrow the window — payload-shape drift and intentionally-versioned logic changes now surface at the replay boundary (a warning or a typed exception under `SchemaMismatchPolicy`) — but renames, deletions, and mid-run insertions still exploit the name-keyed silence: there is no journal row under the new or missing name, so no hash can fire. Append-only discipline remains the guard for those.
 
 ---
 
@@ -78,9 +75,7 @@ without a default, or removing a field when `v1` used `JsonStepCodec`'s default
   payload. Decoding it with `v2`'s serializer fails with
   `PayloadDecodeException` — halting recovery until code is rolled back or
   fixed.
-- **Subtle silent variant:** If `v2` sets `ignoreUnknownKeys = true` and
-  replaces a field with a defaulted field of a different name, decoding
-  *succeeds* with the new default value instead of the value `v1` recorded.
+- **Subtle silent variant:** If `v2` sets `ignoreUnknownKeys = true` and replaces a field with a defaulted field of a different name, decoding *succeeds* with the new default value instead of the value `v1` recorded. With the shipped guardrails this variant is no longer silent: the descriptor change fires the schema-hash warning — or the `FAIL_FAST` exception — before the decode succeeds.
 
 ### 1.3 Changed logic with the same name and signature (replay divergence)
 
@@ -93,9 +88,7 @@ downstream `v2` steps stop adding tax):
   receive the cached `v1` pre-tax `PriceQuote` and feed it into `v2` downstream
   steps that expect tax-inclusive numbers. Runs that reach `"compute-price"`
   after deploy get the `v2` value.
-- **Detection:** Neither step names nor payload schemas changed — no serializer
-  check can detect this automatically without an explicit version bump or
-  workflow-level pinning.
+- **Detection:** Neither step names nor payload schemas changed — nothing automatic detects this without an explicit `version` bump (the shipped knob on the typed step overloads) or workflow-level pinning (deferred beyond 0.x).
 
 ### 1.4 Deleted step
 
@@ -105,13 +98,7 @@ Removing `step("reserve-stock")` from the workflow body:
   Unlike Temporal, Restate, or DBOS (which reject the replay immediately),
   Suspendo skips right past it. That is benign if the step was pure, or a
   resource leak if `v2` also removed the matching compensation/release step.
-- **If the step was `RUNNING` or `FAILED` (Suspendo-specific hazard):**
-  `PostgresJournal.claimNext` selects rows `WHERE status <> 'COMPLETED'`
-  (excluding admin-killed rows). If `v1` crashed inside `"reserve-stock"` and
-  `v2` deleted that step, `PostgresWorker` will claim `(wf, "reserve-stock")`,
-  run `v2`'s workflow body to completion without ever completing
-  `"reserve-stock"`, wait for the lease to expire, and **re-claim that orphaned
-  row indefinitely** until an operator runs admin `kill` on the run.
+- **If the step was `RUNNING` or `FAILED` (Suspendo-specific hazard):** `PostgresJournal.claimNext` selects rows `WHERE status <> 'COMPLETED'` (excluding admin-killed rows). If `v1` crashed inside `"reserve-stock"` and `v2` deleted that step, `PostgresWorker` claims `(wf, "reserve-stock")` and runs `v2`'s workflow body to completion without ever completing `"reserve-stock"` — the `suspendo_workflows` run-header (shipped 0.2.0, [#60](https://github.com/suspendo-dev/suspendo/issues/60)) ends what was an indefinite re-claim loop: once the replayed body finishes, the run's header is terminal and `claimNext` skips its rows, so the orphan is dead weight rather than a live loop (admin `kill` remains the operator's tool for runs stuck mid-flight).
 
 ### 1.5 New step inserted mid-run (insertion point ambiguity)
 
@@ -129,12 +116,12 @@ already-completed steps):
 
 ### Failure-mode summary
 
-| Code change | Suspendo today (v0.1) | Sequence-indexed engines (Temporal / Restate / DBOS) |
+| Code change | Suspendo with the shipped guardrails (D10 v2) | Sequence-indexed engines (Temporal / Restate / DBOS) |
 |---|---|---|
-| Rename step | **Silent double-execution** + orphaned row | Fails fast on replay mismatch |
-| Change payload shape | `PayloadDecodeException` (or silent default drift under relaxed JSON) | Decode error on replay / activity result deserialization |
-| Change logic, same name + type | **Silent replay divergence** | Silent for already-completed activity/step results unless versioned |
-| Delete step | Orphaned row; **infinite re-claim loop** if row was `RUNNING`/`FAILED` | Fails fast on replay mismatch |
+| Rename step | **Silent double-execution** + orphaned row — no row is looked up under the new name, so no hash can fire | Fails fast on replay mismatch |
+| Change payload shape | **Detected at the replay boundary** — schema-hash mismatch under `SchemaMismatchPolicy` (warning by default, `StepSchemaMismatchException` under `FAIL_FAST`) before decode; relaxed-JSON default drift no longer hides it | Decode error on replay / activity result deserialization |
+| Change logic, same name + type | **Silent until `version` is bumped** — the bump changes the hash, and the drift surfaces at the replay boundary | Silent for already-completed activity/step results unless versioned |
+| Delete step | Orphaned row — benign if the step was pure, a leak if not; the run-header (0.2.0) ends the deleted-`RUNNING`-step re-claim loop once the replayed body finishes | Fails fast on replay mismatch |
 | Insert step mid-run | **Silent out-of-order execution** before cached later steps | Fails fast on replay mismatch |
 | Append step at tail | **Works** (executes after prior cached steps) | Requires patch or version pin if any run could have already completed past the point |
 
@@ -290,54 +277,9 @@ drain or kill runs before breaking deploys.
   surfaces late as `PayloadDecodeException` during a crash recovery, and deleted
   in-flight steps trigger the `PostgresWorker.claimNext` infinite-claim loop.
 
-### Option (b): Step-schema hash journaling + configurable policy (`WarnAndContinue` / `FailFast`)
+### Option (b): Step-schema hash journaling + configurable policy — the shipped D10 v2 slice
 
-Record a deterministic structural fingerprint (`schema_hash`) on each
-`COMPLETED` step row at write time, computed from:
-
-```text
-SHA-256(stepName, stepVersion, canonicalSerialDescriptorTree)
-```
-
-(with a fixed `"raw"` token for untyped `String?` steps, and an optional
-caller-supplied `version: Int = 1` that authors can bump intentionally when
-changing step logic under the same return type). On replay of a `COMPLETED`
-step, compare the recorded `schema_hash` against the current step's hash
-**before** decoding or returning the payload, governed by `SchemaMismatchPolicy`:
-
-- `WarnAndContinue` — log a structured warning (`workflowId`, `stepName`,
-  recorded vs expected hash), increment a metric counter, and continue to
-  decode/return.
-- `FailFast` (`PanicOnMismatch`) — throw a typed `StepSchemaMismatchException`
-  (subclass of `SuspendoException`), halting the run before downstream steps
-  consume stale or incompatible data.
-- `Ignore` — opt out of hash comparison (escape hatch during intentional
-  additive migrations).
-
-- **Cost to the user:** Near zero for typed `@Serializable` steps (hash is
-  derived automatically from `KSerializer.descriptor`). Authors must pin
-  `@SerialName("...")` on step result types if they plan to move classes
-  between packages, bump `version = 2` when intentionally changing logic under
-  the same return shape, and choose a policy per environment.
-- **Cost to implementation:** Small — one nullable `schema_hash` column in an
-  additive DDL migration (`V2`), nullable `schemaHash` on
-  `StepOutcome.Completed`, a ~60-line cycle-safe canonical `SerialDescriptor`
-  hasher in `suspendo-core` (no reflection, no new dependencies — `suspendo-core`
-  already depends on `kotlinx-serialization-json`), policy enum + typed
-  exception + contract tests.
-- **Failure modes:**
-  - *What it catches:* Payload shape drift (field added/removed/renamed/retyped,
-    nullability or `serialName` changed) before silent default coercion or
-    cryptic decode failures, plus intentional logic changes when `version` is
-    bumped.
-  - *What it does NOT catch:* Renamed steps (key lookup misses completely),
-    deleted steps, mid-run inserted steps, or unversioned logic edits that leave
-    name and `SerialDescriptor` unchanged.
-  - *False positives:* Refactoring a DTO's package without `@SerialName` changes
-    `descriptor.serialName` and triggers a hash mismatch even though wire JSON
-    is identical. Harmless additive DTO changes (adding a nullable field with a
-    default) also change the descriptor hash — which is why `WarnAndContinue`
-    (not `FailFast`) must be the default policy.
+This is the option that shipped: the [shipped guardrails](#4-the-shipped-guardrails-d10-v2) below are exactly this Option (b)-lite slice as decided — a deterministic SHA-256 fingerprint (`schema_hash`) recorded on each `COMPLETED` step row at write time, computed from `(stepName, version, canonicalSerialDescriptorTree)` (or the `raw` token for untyped `String?` steps), compared on replay **before** decoding or returning the payload, under the three-policy `SchemaMismatchPolicy`. The analysis that survives unchanged, because it justifies the shipped defaults: the hash is derived automatically from the `SerialDescriptor` for typed steps, so authoring ceremony stays near zero (pin `@SerialName("...")` on step result types you plan to move between packages, bump `version = 2` when intentionally changing logic under the same return shape, choose a policy per environment); the implementation is one nullable column plus a ~250-line pure-Kotlin hasher, shipped as `V12` and `StepSchemaHash` in the 0.11.0 train; it catches payload-shape drift (field added/removed/renamed/retyped, nullability or `serialName` changed) and `version`-bumped logic changes while missing renames (key lookup misses completely), deletes, mid-run insertions, and unversioned logic edits; and the false-positive analysis — refactoring a DTO's package without `@SerialName`, or adding a defaulted field, changes the descriptor while the wire JSON is identical — is why the default policy is `WARN_AND_CONTINUE`, not `FAIL_FAST`.
 
 ### Option (c): Explicit workflow versions with pinned execution
 
@@ -396,7 +338,7 @@ handle both `v1` and `v2` payloads explicitly.
 
 ### Comparison matrix
 
-| Criterion | (a) Docs only | (b) Schema-hash + policy | (c) Explicit pinned versions | (d) `kotlinx.serialization` polymorphism |
+| Criterion | (a) Docs only | (b) Schema-hash + policy — **shipped (D10 v2)** | (c) Explicit pinned versions | (d) `kotlinx.serialization` polymorphism |
 |---|---|---|---|---|
 | Rename step | Rule only | Not detected | **Prevented** | Not addressed |
 | Payload shape change | Rule only | **Detected before decode** | **Prevented** | **Handled cleanly in code** |
@@ -404,99 +346,55 @@ handle both `v1` and `v2` payloads explicitly.
 | Delete step (incl. claim loop) | Rule only | Not detected | **Prevented** (minimal run-header table landed, issue [#60](https://github.com/suspendo-dev/suspendo/issues/60)) | Not addressed |
 | Mid-run step insert | Rule only | Not detected | **Prevented** | Not addressed |
 | User ceremony | Lowest | Low | Medium (in-JAR) / High (blue-green) | Medium (per evolving DTO) |
-| Implementation size | 0 LOC | Small (~250 LOC) | Medium-high (new table + queries) | 0 LOC |
+| Implementation size | 0 LOC | Small (~250 LOC, shipped in the 0.11.0 train) | Medium-high (new table + queries) | 0 LOC |
 | Operational burden | Human vigilance | Low (logs + metrics) | High for blue-green; low for in-JAR | Low |
 | Biggest risk | Silent corruption | False positives on DTO refactor; misses structural edits | Version stranding; schema/table scope | Only covers payloads; retrofit friction |
 
 ---
 
-## 4. Recommendation
+## 4. The shipped guardrails (D10 v2)
 
-### v1 (proposed D10): Option (a) discipline + Option (b)-lite guardrails + Option (d) payload pattern
+The decided slice is default-on and needs no opt-in: every new step completion records its schema hash, and every replay of a `COMPLETED` step compares it before returning or decoding the payload. The only knob is what the engine does when the comparison fires. The Option (a) authoring rules stay the guidance for everything the hash cannot see — the ["What the guardrails do not catch"](#what-the-guardrails-do-not-catch) subsection below spells out the boundary.
 
-Adopt a layered v1 strategy that matches Suspendo's embedded, zero-orchestrator
-architecture:
+### What the schema hash is
 
-1. **Make the name-keyed versioning contract explicit (Option (a)).**
-   Document four non-negotiable rules for in-flight safety:
-   - Treat `step(name)` and `delayUntil(name, ...)` names as durable public
-     identifiers — never rename a step while runs using it may still be in
-     flight (rename the Kotlin function called inside the block instead).
-   - Never delete a step while runs may have it in `RUNNING` or `FAILED` state
-     (otherwise `PostgresWorker.claimNext` re-claims the orphaned row until the
-     run is killed); drain or admin-kill first.
-   - Only append new steps after the furthest point any in-flight run could
-     have reached — never insert a step ahead of an already-completed step if
-     its result gates that step.
-   - Pin `@SerialName("...")` on `@Serializable` step result types so package
-     or class refactors do not alter the wire identity.
-2. **Ship step-schema hash journaling + configurable policy (Option (b)-lite).**
-   - Record a deterministic SHA-256 `schema_hash` on `StepOutcome.Completed` in
-     a nullable `schema_hash` column (additive migration `V2`).
-   - Compute the hash from `(stepName, stepVersion, canonicalSerialDescriptor)`
-     for typed `StepCodec` steps, or `(stepName, stepVersion, "raw")` for
-     untyped `String?` steps. Authors bump `version = 2` on `step(...)` when
-     changing step logic under the same return type.
-   - On `COMPLETED` lookup during replay, compare recorded vs expected
-     `schema_hash` whenever both are non-null (`NULL` recorded hashes from
-     0.1.0 journals are treated as pre-hashing legacy rows and never fail).
-   - Default policy: **`SchemaMismatchPolicy.WARN_AND_CONTINUE`** (structured
-     warning + Micrometer counter `suspendo.step.schema.mismatch`, then decode
-     as normal) — safe for rolling deploys and intentional additive DTO changes.
-     Offer **`SchemaMismatchPolicy.FAIL_FAST`** (throws
-     `StepSchemaMismatchException : SuspendoException` before returning the
-     payload) for CI, staging, and teams that prefer hard stops over degraded
-     replay.
-   - **No automatic migration, no bytecode hashing.** Automatic upcasting adds
-     subtle coupling for marginal gain, and DBOS Java's experience confirms JVM
-     bytecode hashing produces both false positives and false negatives.
-3. **Document Option (d) (`kotlinx.serialization` sealed unions + tolerant JSON)
-   as the standard recipe for breaking payload changes** when `v1` and `v2`
-   must coexist during a rollout.
+A nullable `schema_hash` column on `suspendo_step_journal` (`V12`, below). The engine computes it in the shared completion path both step overloads use and writes it with every new `COMPLETED` row: SHA-256 over `(stepName, version, canonicalSerialDescriptorTree)` for typed `step<T>` completions — the compile-time-generated `SerialDescriptor` (`serialName`, kind, nullability, element names + optionality + child descriptors), zero reflection, no new dependency — and SHA-256 over `(stepName, 1, "raw")` for untyped `String?` completions. The hash is of the **decoded shape**, never the stored bytes: a D13 lossless-wrapped row (`{"dev.suspendo.raw.v1": ...}`) hashes identically to an unwrapped one, and the wrapper never participates in the comparison.
 
-**Why this is the right v1 bet:** It costs one nullable column and ~250 lines
-of pure Kotlin, adds zero infrastructure or operational processes, gives
-immediate observability into payload drift and versioned logic changes, and
-leaves the journal schema cleanly extensible for v2. It also avoids forcing
-Temporal's 3-deploy patching ceremony onto teams whose workflows run for
-minutes or hours and rarely undergo structural rewrites.
+### The NULL rule
 
-### Future v2 (post-M3, when multi-week workflows demand structural changes)
+A mismatch requires both hashes non-null **and different**. Every row written before this guardrail shipped carries `NULL` forever — append-only discipline never rewrites recorded rows and the migration does not backfill — and a `NULL` recorded hash never mismatches, so upgrading a journal to `V12` cannot fail a replay.
 
-When users run workflows lasting days or weeks that need arbitrary renames,
-deletions, and mid-run insertions without draining:
+### The three policies
 
-1. **Extend the `suspendo_workflows` run-header into a version router
-   (Option (c), in-JAR first).** The minimal run-header already exists — it
-   was pulled forward to M3 in issue
-   [#60](https://github.com/suspendo-dev/suspendo/issues/60): a
-   `(workflow_id, status, updated_at)` table that `markRunning` keeps
-   `RUNNING`, `PostgresWorker` finalizes `COMPLETED` when a replayed body
-   returns normally, admin `kill`/`retry` finalize/reopen, and
-   `claimNext` skips rows of terminal-header runs — which is exactly what
-   eliminated the deleted-step infinite-claim hazard ahead of full v2.
-   v2 adds `(workflow_type, workflow_version)` columns recorded once when a
-   run starts, and a typed `Suspendo.versionedWorkflow(...)` DSL
-   (`version("v1") { ... }; version("v2") { ... }`). This solves all five
-   taxonomy failures **without** requiring parallel Kubernetes Deployments,
-   lets `RunListing` report active counts per version so teams know exactly
-   when `v1` is safe to delete. Optional worker-level `supportedVersions`
-   filtering for blue-green deployments then becomes a small SQL predicate on
-   top of the same table.
-2. **Add completion-time orphan diagnostics.** When a workflow body finishes,
-   optionally compare the set of `declaredStepNames` visited against the
-   journal rows for `workflowId` and warn on unvisited rows (surfacing
-   accidental renames or deletes in logs and metrics) — the header already
-   stops the re-claim loop; this surfaces the drift itself.
-3. **Avoid positional `patched()` unless clearly needed.** Positional patching
-   depends on a sequence cursor (`function_id`) that Suspendo deliberately does
-   not maintain; a single-JAR version router fits Suspendo's name-keyed model
-   far more naturally and avoids Temporal/DBOS's multi-deploy patch-deprecation
-   ceremony.
+`SchemaMismatchPolicy` applies on the `COMPLETED` lookup branch, before the payload is returned or decoded:
+
+| Policy | On a detected mismatch | Intended for |
+|---|---|---|
+| `WARN_AND_CONTINUE` (**default**) | One structured warning through the engine's logger (`workflowId`, `stepName`, recorded vs current hash, the declared `version`), then the recorded payload is returned/decoded as normal; the `suspendo.step.schema.mismatch` counter increments ([metrics](metrics.md#schema-mismatch-counter)) | Production rolling deploys — the false-positive analysis (a package move without `@SerialName`, an added defaulted field — both change the descriptor while the wire JSON is identical) makes fail-fast-by-default a rolling-deploy breaker |
+| `FAIL_FAST` | Throws `StepSchemaMismatchException : SuspendoException` (carrying `workflowId`, `stepName`, both hashes, the declared version) before the codec runs — downstream steps never consume drifted data, and the step's retry budget is not spent on it | CI and staging — the explicit opt-in for hard stops over degraded replay |
+| `IGNORE` | Proceed silently — no warning, no failure, no counter increment | The escape hatch for intentional additive migrations the operator has already reviewed |
+
+The policy is set per host: the `schemaMismatchPolicy` named knob on `Suspendo.workflow(...)` — the same shape as `clock` and `delay`, inherited by workers replaying through the same entry point — the Ktor plugin's `workflow { schemaMismatchPolicy = ...; onSchemaMismatch = ... }` block, and the Spring Boot `suspendo.schema-mismatch-policy` property (`WARN_AND_CONTINUE` by default, relaxed binding). Every detected mismatch is also handed to `Suspendo.workflow`'s `onSchemaMismatch` hook as a `SchemaMismatchEvent` carrying `workflowId`, `stepName`, both hashes, and the observed policy; the hook fires under every policy, and the [metrics binder](metrics.md#schema-mismatch-counter) filters it to the `WARN_AND_CONTINUE` counter.
+
+### The `version` knob
+
+`version: Int = 1` on the typed `step` overloads is the intentional-bump knob: bump it when you change a step's logic under the same return shape, and the hash changes with it, so the drift surfaces instead of staying silent (see [Step engine: schema identity](step-engine.md#schema-identity-version-and-schemamismatchpolicy)). The raw `String?` overload carries no knob and always records version 1.
+
+### The `V12` migration
+
+`V12__add_step_schema_hash.sql` is one additive, rerunnable statement — `ALTER TABLE suspendo_step_journal ADD COLUMN IF NOT EXISTS schema_hash text NULL` — in the module's never-auto-migrated resource chain; apply it after `V11__run_fence.sql` when upgrading past 0.10.x (the [Postgres inventory](postgres-journal.md) lists it with the rest of the chain). The [SQLite journal](sqlite-journal.md) needs no applied migration: its schema resource ships the column at the final shape, and existing journal files gain it in place on open (`PRAGMA table_info` + `ALTER TABLE ADD COLUMN`, the D19/D22 pattern) — pre-upgrade rows keep `NULL`. The [testkit](testkit.md) journal round-trips the column.
+
+### What the guardrails do not catch
+
+The hash guards a step's decoded shape at the `COMPLETED` lookup. It cannot see renamed steps (the new name's lookup misses — no row, no hash to compare — and the block re-executes), deleted steps (the row is simply never visited), mid-run insertions (the inserted step has no row yet and runs out of causal order), or unversioned logic edits that leave the step name and `SerialDescriptor` unchanged. Side-effect, signal, update, event, and queue payload columns gain no hash — they have no replay short-circuit to guard ([D12](side-effects.md)'s recovery contract governs side effects). So append-only discipline (Option (a), the 0.x guidance) stays the guard for the structural edits, and Option (d) remains the documented recipe for breaking payload transitions: no automatic migration or upcasting, `JsonStepCodec`'s strict defaults stay (the policy, not the codec, is the drift surface), and there is no `@StepSchema`-style annotation and no detekt rule — the named parameter is the D1-consistent shape, and any schema-shaped lint is Tier-2 material deferred with [D14](design-notes.md#core-bets).
+
+### Version routing stays deferred beyond 0.x
+
+Option (c)'s remainder — `(workflow_type, workflow_version)` run-header columns recorded once at run start, the single-JAR `Suspendo.versionedWorkflow(...)` router (`version("v1") { ... }; version("v2") { ... }`), optional worker-level `supportedVersions` filtering for blue-green deployments — is explicitly rejected for 0.x, deferred rather than abandoned: it prices out under the cost analysis in [section 3](#3-option-analysis) (medium-high implementation across `claimNext` / `pollDueTimers` / `RunListing`, silent version stranding behind long `delayUntil` sleeps, single-JAR code sprawl, no routing server in an embedded library), and workflows that run minutes-to-hours rarely undergo structural rewrites — the guardrails plus Option (d) cover the 0.x surface. Beside it, two items stay on the future list: completion-time orphan diagnostics (warning on journal rows a finished replay never visited — the header already stops the re-claim loop; this would surface the drift itself), and positional `patched()` stays avoided regardless (it depends on the sequence cursor Suspendo deliberately does not maintain; a single-JAR router fits the name-keyed model). The `suspendo_workflows` run-header ([#60](https://github.com/suspendo-dev/suspendo/issues/60), the `V11` fence) remains the anchor a future router would extend.
 
 ---
 
-## 5. Worked examples under the v1 recommendation
+## 5. Worked examples under the shipped guardrails
 
 All three scenarios start from the same in-flight run (`WorkflowId("order-42")`)
 started on `v1`, which has completed `"fetch"` and `"charge"` and yielded at
@@ -546,7 +444,7 @@ val receipt = step<ChargeReceipt>("charge-card", retry = Backoff.exponential()) 
    again and writing a new row `(order-42, "charge-card", COMPLETED)` while
    `(order-42, "charge", COMPLETED)` stays orphaned in Postgres forever.
 
-**Safe move under v1:** Keep the journal step name `"charge"` and rename only
+**Safe move under the shipped guardrails:** Keep the journal step name `"charge"` and rename only
 the Kotlin function called inside the block:
 
 ```kotlin
@@ -556,7 +454,7 @@ val receipt = step<ChargeReceipt>("charge", retry = Backoff.exponential()) {
 }
 ```
 
-`order-42` hits `(order-42, "charge")`, hashes match, skips the block, consumes `"remind"`, and runs `"notify"`. If the step name itself *must* change, wait until admin [run listing](ktor-plugin.md#admin-routes-run-listing-over-http) shows zero active runs (or defer the rename to v2 version routing).
+`order-42` hits `(order-42, "charge")`, hashes match, skips the block, consumes `"remind"`, and runs `"notify"`. If the step name itself *must* change, wait until admin [run listing](ktor-plugin.md#admin-routes-run-listing-over-http) shows zero active runs (or defer the rename to the version routing deferred beyond 0.x).
 
 ### Scenario 2: Add a step
 
@@ -593,10 +491,7 @@ val receipt = step<ChargeReceipt>("charge", retry = Backoff.exponential()) {
    returns `approved = true`, `"charge"` returns its cached `v1` payload and
    continues — meaning `"fraud-check"` ran out of causal order.
 
-**Safe move under v1:** Only append new steps after the furthest checkpoint any
-in-flight run can be parked at. If a pre-charge gate must be added without
-draining, wait for v2's `versionedWorkflow` router (where `order-42` stays on
-`v1` and new orders start on `v2`).
+**Safe move under the shipped guardrails:** Only append new steps after the furthest checkpoint any in-flight run can be parked at. If a pre-charge gate must be added without draining, wait for the version router deferred beyond 0.x (where `order-42` stays on `v1` and new orders start on `v2`).
 
 ### Scenario 3: Change a payload shape
 
@@ -617,11 +512,7 @@ data class ChargeReceipt(val txId: String, val amount: Money) // was amountCents
 1. `step("fetch")` matches `sha256:aaa...` and returns cached `order`.
 2. `step<ChargeReceipt>("charge")` looks up `(order-42, "charge")`, finds
    `COMPLETED` with recorded hash `sha256:bbb...` ≠ expected `sha256:ccc...`.
-   - **Under `SchemaMismatchPolicy.FAIL_FAST`:** The engine throws
-     `StepSchemaMismatchException(workflowId = "order-42", stepName = "charge",
-     recordedHash = "sha256:bbb...", expectedHash = "sha256:ccc...")` **before**
-     invoking the codec. `"notify"` never executes; logs and metrics pinpoint
-     the exact drifted step immediately.
+   - **Under `SchemaMismatchPolicy.FAIL_FAST`:** The engine throws `StepSchemaMismatchException(workflowId = "order-42", stepName = "charge", recordedHash = "sha256:bbb...", currentHash = "sha256:ccc...", schemaVersion = 1)` **before** invoking the codec. `"notify"` never executes; logs and metrics pinpoint the exact drifted step immediately.
    - **Under `SchemaMismatchPolicy.WARN_AND_CONTINUE` (default):** The engine
      logs a structured warning and increments `suspendo.step.schema.mismatch`,
      then hands `{"txId":"tx_9","amountCents":4200}` to `JsonStepCodec.decode`,
@@ -630,7 +521,7 @@ data class ChargeReceipt(val txId: String, val amount: Money) // was amountCents
      decoding would succeed while the warning + metric still alert operators to
      the schema drift.)
 
-**Safe evolution under v1 (Option (d) recipe):** Keep the old field optional
+**Safe evolution (the Option (d) recipe):** Keep the old field optional
 with a default (or use a `@Serializable sealed interface` with
 `JsonContentPolymorphicSerializer` if upgrading an existing non-polymorphic
 DTO) and configure `JsonStepCodec(Json { encodeDefaults = true;
@@ -650,76 +541,6 @@ Under `WARN_AND_CONTINUE`, `order-42` logs one schema-evolution warning on
 replay, decodes `v1`'s `{"txId":"tx_9","amountCents":4200}` cleanly (`amount =
 null`), consumes `"remind"`, and completes `"notify"`. Once all `v1` runs
 finish, `amountCents` can be dropped in a follow-up deploy.
-
----
-
-## 6. Minimal M-scope (v1 implementation slice)
-
-Target: **one small code PR (≤ ~300 LOC)** plus a follow-up wiring PR if needed
-for metrics/framework config.
-
-### Note on current engine surface
-
-Today `WorkflowContext.step(name, retry, block: suspend () -> String?)` returns
-`String?` directly, while `StepCodec` / `JsonStepCodec` ([D7](design-notes.md#core-bets))
-exist as standalone types in `suspendo-core`. The minimal slice works cleanly on
-both surfaces: untyped `step(...)` hashes `(stepName, version, "raw")`, and
-typed `step<T>(name, codec, ...)` (either landed alongside or right before)
-hashes `(stepName, version, canonicalSerialDescriptor(serializer.descriptor))`.
-
-### Included in v1
-
-1. **Core model (`suspendo-core`):**
-   - Add `val schemaHash: String? = null` to `StepOutcome.Completed`
-     (default `null` preserves source compatibility).
-   - Add `SchemaMismatchPolicy` (`WARN_AND_CONTINUE`, `FAIL_FAST`, `IGNORE`)
-     and `StepSchemaMismatchException : SuspendoException`.
-   - Add `SerialDescriptorHasher` — pure, cycle-safe canonical walk over
-     `SerialDescriptor` (`serialName`, `kind`, `isNullable`, sorted/indexed
-     element names + optionality + child descriptors) hashed via standard JDK
-     SHA-256 (`java.security.MessageDigest`), zero reflection, zero new
-     dependencies.
-   - Wire `onSchemaMismatch: SchemaMismatchPolicy = SchemaMismatchPolicy.WARN_AND_CONTINUE`
-     (plus an optional `onSchemaMismatchEvent` callback hook for logging/metrics)
-     on `Suspendo.workflow(...)` and optional `version: Int = 1` on
-     `WorkflowContext.step(...)`.
-   - Check recorded vs expected `schemaHash` on `COMPLETED` lookup when both
-     are non-null (`null` recorded hash = pre-v1 row, never mismatches).
-2. **Journal backends (`suspendo-postgres`, `suspendo-sqlite`, `InMemoryJournal`):**
-   - Postgres: ship additive `db/V2__add_step_schema_hash.sql`
-     (`ALTER TABLE suspendo_step_journal ADD COLUMN IF NOT EXISTS schema_hash text NULL;`)
-     — consistent with `PostgresJournal`'s never-auto-migrate rule.
-   - SQLite: add `schema_hash TEXT NULL` to the schema resource (and idempotent
-     column check for existing local files).
-   - Persist `schema_hash` on `complete(...)` and return it on `lookup(...)`.
-3. **Tests (`suspendo-test`, `suspendo-core`):**
-   - Extend `AbstractJournalContract` with `schemaHash` round-trip and `null`
-     legacy-row cases.
-   - Kotest specs covering `SerialDescriptorHasher` determinism (including
-     self-referential/recursive types and `@SerialName` stability),
-     `WARN_AND_CONTINUE`, `FAIL_FAST`, `IGNORE`, and `version` bumps.
-4. **Optional tiny follow-up (or same milestone):** expose
-   `suspendo.step.schema.mismatch` counter in `suspendo-micrometer` and
-   `onSchemaMismatch` in `suspendo-ktor` / `suspendo-spring` configuration.
-
-### Explicitly deferred (not in v1)
-
-- **Pinned version routing on the `suspendo_workflows` run-header**
-  (Option (c)'s remaining half — `workflow_type`/`workflow_version` columns +
-  `versionedWorkflow` DSL — v2, once multi-week workflows justify it). The
-  minimal run-header itself was pulled forward to M3 (issue
-  [#60](https://github.com/suspendo-dev/suspendo/issues/60)): workflow-level
-  status that stops `claimNext` once a workflow finishes.
-- **Automatic payload migration / upcasters** (users handle breaking DTO
-  transitions explicitly via Option (d) sealed unions or optional fields).
-- **Orphaned-step detection / diagnostics** (v2, paired with the run-header:
-  the deleted-step re-claim hazard is already eliminated by the header;
-  what remains is *surfacing* the drift — warning on rows a finished replay
-  never visited).
-- **Positional replay, `patched()` markers, or compiler-plugin determinism
-  checks** (deferred beyond M3 per [Design notes](design-notes.md#deferred-deliberately)).
-- **JVM bytecode or lambda hashing** (rejected; proven unreliable by DBOS Java's
-  fallback-hash limitations).
 
 ---
 

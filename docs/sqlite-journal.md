@@ -18,7 +18,7 @@ step leases with claim/renew ([D5](design-notes.md#core-bets)), and the optional
 Unlike `PostgresJournal`, which ships its DDL and never auto-migrates, the
 embedded backend applies its schema (`db/V1__create_sqlite_journal.sql`,
 every statement `CREATE ... IF NOT EXISTS`) once at construction — zero setup
-is the point of this backend. Nine tables — the one file ships the schema at the final shape the Postgres migration chain reaches after V11 (its V6, V7, V8, V10, and V11 add columns and indexes, never tables); the Postgres migration that introduced each table is noted in parentheses:
+is the point of this backend. Nine tables — the one file ships the schema at the final shape the Postgres migration chain reaches after V12 (its V6, V7, V8, V10, V11, and V12 add columns and indexes, never tables); the Postgres migration that introduced each table is noted in parentheses:
 
 | Table | Key | Notes |
 |---|---|---|
@@ -32,7 +32,7 @@ is the point of this backend. Nine tables — the one file ships the schema at t
 | `suspendo_queue_items` (V5) | `item_id` | durable queues ([D18](queues.md)) — carries the failure-policy `attempts` column and the D22 queue controls: enqueue-time `priority`, the `claimed_at` dispatch-rate column, and bounded-depth enqueue rejection |
 | `suspendo_workflow_events` (V9) | `(workflow_id, event_name)` | outbound events ([D21](events.md)) |
 
-Journal files created before the admin fence (issue #223 — a killed run stays dead) are upgraded in place on open, the same `PRAGMA table_info` + `ALTER TABLE ADD COLUMN` mechanism that added the D22 queue-controls columns: `suspendo_workflows` gains `fence INTEGER NOT NULL DEFAULT 0`, every existing row lands at 0, and fencing begins at the first admin write after the upgrade (SQLite runs none — no `AdminWriteOps` capability — so the guarded access always compares equal here).
+Journal files created before the admin fence (issue #223 — a killed run stays dead) are upgraded in place on open, the same `PRAGMA table_info` + `ALTER TABLE ADD COLUMN` mechanism that added the D22 queue-controls columns: `suspendo_workflows` gains `fence INTEGER NOT NULL DEFAULT 0`, every existing row lands at 0, and fencing begins at the first admin write after the upgrade (SQLite runs none — no `AdminWriteOps` capability — so the guarded access always compares equal here). Files created before the per-step schema hash ([D10 v2](workflow-versioning.md), issue #267) gain the nullable `suspendo_step_journal.schema_hash TEXT NULL` the same way — pre-upgrade rows keep `NULL`, and a `NULL` hash never mismatches on replay.
 
 Storage differences from Postgres (SQLite has no native types for these):
 timestamps are INTEGER epoch milliseconds, booleans are INTEGER 0/1/NULL, and

@@ -16,7 +16,7 @@ transaction at the default READ COMMITTED level.
 
 ## Schema
 
-The module ships the schema as classpath migration resources and never auto-migrates — you apply them, in order, against your database. The full chain, V1 through V11 (each later migration is additive and belongs to an optional feature; apply the ones your application uses, or all of them):
+The module ships the schema as classpath migration resources and never auto-migrates — you apply them, in order, against your database. The full chain, V1 through V12 (each later migration is additive and belongs to an optional feature; apply the ones your application uses, or all of them):
 
 | Migration | Adds | For |
 |---|---|---|
@@ -31,8 +31,9 @@ The module ships the schema as classpath migration resources and never auto-migr
 | `db/V9__workflow_events.sql` | `suspendo_workflow_events`, one row per `(workflow_id, event_name)` — the primary key is the upsert target, latest write wins | outbound events ([D21](events.md)) |
 | `db/V10__queue_controls.sql` | no new table — the `priority` and `claimed_at` columns on `suspendo_queue_items` plus the index swap behind priority dispatch, DB-clock rate limits, and bounded-depth rejection | queue controls (issue [#167](https://github.com/suspendo-dev/suspendo/issues/167)) |
 | `db/V11__run_fence.sql` | no new table — one additive column, `suspendo_workflows.fence bigint NOT NULL DEFAULT 0`: every admin write (`kill`, `retry`) bumps it in its own transaction, and the engine's guarded access fences off any writer that saw the run before the write | the admin fence (issue [#223](https://github.com/suspendo-dev/suspendo/issues/223)) |
+| `db/V12__add_step_schema_hash.sql` | no new table — one additive column, `suspendo_step_journal.schema_hash text NULL`: the SHA-256 fingerprint of the step's decoded shape (the canonical `SerialDescriptor` tree for typed steps, the `raw` token for untyped ones) written with every `COMPLETED` completion; pre-V12 rows keep `NULL`, and a `NULL` hash never mismatches on replay | the workflow-versioning guardrails ([D10 v2](workflow-versioning.md), issue [#267](https://github.com/suspendo-dev/suspendo/issues/267)) |
 
-V6, V7, V10, and V11 are rerunnable — their DDL is `ADD COLUMN IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS`, so re-applying one is a clean no-op (pinned by a double-apply spec, issue [#243](https://github.com/suspendo-dev/suspendo/issues/243)).
+V6, V7, V10, V11, and V12 are rerunnable — their DDL is `ADD COLUMN IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS`, so re-applying one is a clean no-op (pinned by a double-apply spec, issue [#243](https://github.com/suspendo-dev/suspendo/issues/243)).
 
 Apply `db/V1__create_step_journal.sql` (classpath resource of the module) to your database before use:
 
@@ -48,6 +49,7 @@ Apply `db/V1__create_step_journal.sql` (classpath resource of the module) to you
 | `updated_at` | timestamptz NOT NULL | written by `now()` |
 | `leased_by` | text NULL | worker id holding the active lease |
 | `lease_until` | timestamptz NULL | lease expiry written by `now() + interval` |
+| `schema_hash` | text NULL | SHA-256 fingerprint of the step's decoded shape, written by every `COMPLETED` completion (D10 v2, migration `V12__add_step_schema_hash.sql`); the migration is rerunnable (`ADD COLUMN IF NOT EXISTS`, so re-applying is a no-op) and never backfills — a `NULL` hash is a pre-guardrail row and never mismatches on replay ([workflow versioning](workflow-versioning.md)) |
 
 `PRIMARY KEY (workflow_id, step_name)` is the uniqueness guarantee behind
 "a step completes exactly once". A partial index `suspendo_step_journal_due`

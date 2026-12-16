@@ -26,6 +26,7 @@ Every meter follows Micrometer's lowercase dot-separated `suspendo.*` naming con
 | `suspendo.queue.dead` | Gauge | `items` | Number of `DEAD` (dead-lettered) queue items in a Suspendo durable queue | `queue`, plus any caller-supplied tags |
 | `suspendo.retention.prunable` | Gauge | `runs` | Number of terminal runs currently prunable — the `RetentionOps.countPrunable` dry run with the retention configured at bind time (D20) | plus any caller-supplied tags |
 | `suspendo.retention.pruned` | Counter | — | Rows deleted by retention pruning, incremented per completed prune batch from the honest `PruneResult` | `table` (`runs`, `steps`, `timers`, `signals`, `signal_waits`, `side_effects`, `queue_items`, `events`), plus any caller-supplied tags |
+| `suspendo.step.schema.mismatch` | Counter | — | Replayed steps whose journaled schema hash differs from the hash the current code computes — incremented only under `SchemaMismatchPolicy.WARN_AND_CONTINUE` (D10 v2) | plus any caller-supplied tags |
 
 The `status` tag carries the exact `dev.suspendo.core.StepStatus` enum values exposed by `StepStatusCounts`:
 
@@ -52,6 +53,22 @@ A journal without the `QueueJournal` capability fails fast with `UnsupportedOper
 The `table` tag domain is exactly the `PruneResult` counts: `runs` (terminal runs fully deleted), `steps`, `timers`, `signals`, `signal_waits`, `side_effects` (never counting `INTENT_RECORDED` intents, D12 — they are evidence awaiting resolution), `queue_items`, and `events`. All eight series are created at bind time at zero, so the tag domain is fully visible before the first prune; the counts are honest by construction — a `PruneResult` reports rows actually deleted, not candidates selected.
 
 The binder is `SuspendoRetentionMetrics(journal, retention)`; the retention has to be configured at bind time (there is no default retention, D20). The host's prune loop feeds the counter through `incrementPruned(result)` — the [Spring pruner](spring-integration.md#retention-scheduled-prune) wires this via a `SuspendoPruneListener` bean. The Ktor `retention { ... }` loop does not report to the counter yet; bind the binder yourself and call `incrementPruned` if you need the series there. A journal without the `RetentionOps` capability fails fast with `UnsupportedOperationException` at construction/binding time instead of registering meters that would silently report zeros, matching the queue gauges.
+
+## Schema mismatch counter
+
+`suspendo.step.schema.mismatch` (issue [#269](https://github.com/suspendo-dev/suspendo/issues/269), design notes [D10 v2](workflow-versioning.md)) is the replay-time guardrail counter: the engine detects a replayed `COMPLETED` step whose journaled schema hash differs from the hash the current code computes, exposes it through `Suspendo.workflow`'s `onSchemaMismatch` hook, and the binder counts it. Unlike the journal-backed binders above, the counter is event-fed — there is no journal capability to probe and nothing to poll on a scrape.
+
+The increment policy is stated honestly: **only `WARN_AND_CONTINUE` events increment** — under `FAIL_FAST` the typed `StepSchemaMismatchException` is the loud signal, and `IGNORE` is the operator's requested silence. The hook itself fires once per detected mismatch under every policy and the `SchemaMismatchEvent` carries the observed `policy`, so a host wanting a count there can wire its own filter.
+
+The binder is `SuspendoSchemaMismatchMetrics(tags)`; bind it, then pass its handler at the host's workflow call sites — the engine carries no metrics dependency, the same host-fed posture as `incrementPruned`:
+
+```kotlin
+val mismatchMetrics = SuspendoSchemaMismatchMetrics(Tags.of("env", "prod"))
+mismatchMetrics.bindTo(meterRegistry)
+Suspendo.workflow(id, journal, onSchemaMismatch = mismatchMetrics::onSchemaMismatch) { ... }
+```
+
+Incrementing before `bindTo` fails fast with `IllegalStateException` instead of dropping counts silently (the `incrementPruned` rule), and the single series is created at bind time at zero, so it exists before the first mismatch; optional extra `Iterable<Tag>` entries distinguish hosts in one process. What a schema hash is, the NULL rule, and the three policies are on the [workflow versioning](workflow-versioning.md) page; the step-engine page documents the [replay check](step-engine.md#schema-identity-version-and-schemamismatchpolicy).
 
 ## Journal capability semantics
 
