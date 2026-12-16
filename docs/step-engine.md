@@ -71,6 +71,18 @@ Suspendo.workflow(WorkflowId("order-42"), journal) {
 - **Nulls round-trip only when the type says so.** A nullable type argument carries a valueless completion — `step<Order?>("find") { orders.find(orderId) }` returns `null` on the first run and on every replay — while a `null` payload read as a non-nullable `T` throws `PayloadDecodeException`.
 - **The `step<R>` ↔ `Suspendo.enqueueAndAwait<P, R>` pairing.** A queue consumer that journals its result under an agreed step name — `step<Receipt>("receipt") { receiptService.render(job) }` — pairs with `Suspendo.enqueueAndAwait<InvoiceJob, Receipt>(journal, "invoices", job, resultStepName = "receipt")`: the producer-side wait reads that step's `Completed` payload and decodes it with the same codec convention (see [Durable queues](queues.md#waiting-for-an-items-outcome-enqueueandawait)).
 
+### Schema identity — `version` and `SchemaMismatchPolicy`
+
+Every completion also records the step's schema hash ([D10 v2](workflow-versioning.md), issue [#267](https://github.com/suspendo-dev/suspendo/issues/267)): SHA-256 over `(name, version, canonical SerialDescriptor tree)` for typed steps, over `(name, 1, "raw")` for the raw overload. The typed overloads carry `version: Int = 1` as the intentional-bump knob — bump it when you change a step's logic or result shape under the same name — while the raw overload records version 1. On replay of a `COMPLETED` step the engine compares the recorded hash against the one the current code computes **before** returning or decoding the payload, under `SchemaMismatchPolicy`:
+
+| Policy | On a detected mismatch |
+|---|---|
+| `WARN_AND_CONTINUE` (default) | One structured warning (`workflowId`, `stepName`, both hashes, the declared `version`), then return/decode the recorded payload as normal |
+| `FAIL_FAST` | Throws `StepSchemaMismatchException` before the codec runs — downstream steps never consume drifted data, and the step's retry budget is not spent on it |
+| `IGNORE` | Proceed silently — no warning, no failure |
+
+A `NULL` recorded hash (every row written before this guardrail shipped) never mismatches, and the D13 raw wrapper never participates — the hash is of the decoded shape, not the stored bytes. The full contract — what the hash is, the `V12` migration, what the guardrails do not catch — is on the [workflow versioning](workflow-versioning.md) page, and the `onSchemaMismatch` hook with the `suspendo.step.schema.mismatch` counter is on the [metrics](metrics.md#schema-mismatch-counter) page. The policy is set per host: the `schemaMismatchPolicy` knob on `Suspendo.workflow(...)` (inherited by workers replaying through the same entry point), the Ktor plugin's `workflow { schemaMismatchPolicy = ... }` block, or the Spring Boot `suspendo.schema-mismatch-policy` property.
+
 ## Retries and backoff (D8)
 
 Retries are configured per step — the default is `RetryPolicy.none` so every
@@ -101,12 +113,7 @@ the last `COMPLETED` step. Keeping cancellation journaling minimal protects
 D8's `retryable` / `attempt` accounting and avoids ambiguity with admin `kill`
 (which refuses live-leased runs with `409 Conflict` and marks unleased
 non-completed steps `FAILED` non-retryably — see [Ktor plugin](ktor-plugin.md#admin-routes-run-listing-over-http)).
-The workflow run-header ([#60](https://github.com/suspendo-dev/suspendo/issues/60),
-minimal D10 scope) records workflow-level `RUNNING`/`COMPLETED`/`FAILED`, but
-there is still no workflow-level `CANCELLED` status or durable cancellation
-audit trail (that remains D10 v2 scope). This
-posture is the other half of the structural contract with
-[Execution timeout (D11)](#execution-timeout-d11) below.
+The workflow run-header ([#60](https://github.com/suspendo-dev/suspendo/issues/60), minimal D10 scope) records workflow-level `RUNNING`/`COMPLETED`/`FAILED`, but there is still no workflow-level `CANCELLED` status or durable cancellation audit trail (no shipped decision covers it). This posture is the other half of the structural contract with [Execution timeout (D11)](#execution-timeout-d11) below.
 
 ## Execution timeout (D11)
 

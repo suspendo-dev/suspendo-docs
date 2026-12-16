@@ -21,9 +21,9 @@ repository's latest release tag during deploy and served under
 | Core engine | `step-engine.md`, `postgres-journal.md`, `sqlite-journal.md`, `retention.md`, `testkit.md`, `benchmarks.md` |
 | Expressiveness | `scheduled-workflows.md`, `signals.md`, `updates.md`, `events.md`, `queues.md`, `side-effects.md` (D12), `workflow-versioning.md` (D10) |
 | Integrations | `ktor-plugin.md` (incl. run listing), `spring-integration.md`, `metrics.md`, `detekt.md`, `timer-poller-wiring.md` |
-| Design | `design-notes.md` (decisions D1–D22), `comparison.md` (incl. market landscape), `roadmap.md` |
+| Design | `design-notes.md` (decisions D1–D23), `comparison.md` (incl. market landscape), `roadmap.md` |
 
-The project's operating decisions (D1–D22) live in
+The project's operating decisions (D1–D23) live in
 [design-notes.md](docs/design-notes.md) — each feature page links back to the
 decision that produced it.
 

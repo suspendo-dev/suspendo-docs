@@ -30,25 +30,14 @@ suspendo-ktor = { module = "io.github.suspendo-dev:suspendo-ktor", version.ref =
 suspendo-postgres = { module = "io.github.suspendo-dev:suspendo-postgres", version.ref = "suspendo" }
 ```
 
-Suspendo keeps its state in journal tables in your Postgres. The
-`suspendo-postgres` module ships the schema as classpath migration resources
-(`db/V1` … `db/V11`) and **never auto-migrates** — you apply them, in order,
-against your database. The workflow engine itself only needs the first one:
+Suspendo keeps its state in journal tables in your Postgres. The `suspendo-postgres` module ships the schema as classpath migration resources (`db/V1` … `db/V12`) and **never auto-migrates** — you apply them, in order, against your database. The workflow engine itself only needs the first one:
 
 ```bash
 psql "$DATABASE_URL" \
   -f /path/to/suspendo/suspendo-postgres/src/main/resources/db/V1__create_step_journal.sql
 ```
 
-V1 creates the step journal, the timer journal, and the workflow run-header
-table. The later migrations are additive and belong to optional features —
-V2 side effects, V3 schedules, V4 signals, V5 queues, V6 the queue failure
-policy, V7 updates, V8 the retention indexes, V9 outbound events, V10 the queue controls, V11 the admin run fence — so apply
-the ones your application uses (or all of them) in order; each feature page
-names the migration it requires. The
-columns and the completion semantics are documented on the
-[Postgres journal](postgres-journal.md) page. `SqliteJournal` needs none of
-this: it provisions and upgrades its own schema on open.
+V1 creates the step journal, the timer journal, and the workflow run-header table. The later migrations are additive and belong to optional features — V2 side effects, V3 schedules, V4 signals, V5 queues, V6 the queue failure policy, V7 updates, V8 the retention indexes, V9 outbound events, V10 the queue controls, V11 the admin run fence, V12 the step schema hash ([D10 v2](workflow-versioning.md)) — so apply the ones your application uses (or all of them) in order; each feature page names the migration it requires. The columns and the completion semantics are documented on the [Postgres journal](postgres-journal.md) page. `SqliteJournal` needs none of this: it provisions and upgrades its own schema on open.
 
 ## 2. Your first durable workflow
 
@@ -90,7 +79,7 @@ What each piece does:
   Steps already recorded as completed for this `WorkflowId` return their
   journaled payloads without re-running — the execution/retry contract is on
   the [step engine](step-engine.md) page.
-- `step(name) { block }` journals the block's result under `(workflowId, name)`; the typed `step<Order>("fetch")` overload encodes it through the step codec, so `order` is a real `Order` rather than a `String?` JSON blob — the raw overload keeps the `String?` payload (see [Typed steps](step-engine.md#typed-steps)). `retry = Backoff.exponential()` opts this step into 3 attempts with exponential backoff; the default is `RetryPolicy.none` — retries are opt-in per step, because a retried step must be idempotent ([D8](design-notes.md#core-bets)).
+- `step(name) { block }` journals the block's result under `(workflowId, name)`; the typed `step<Order>("fetch")` overload encodes it through the step codec, so `order` is a real `Order` rather than a `String?` JSON blob — the raw overload keeps the `String?` payload (see [Typed steps](step-engine.md#typed-steps)). Every typed `step` also carries a `version: Int = 1` knob — bump it when you change a step's logic or result shape under the same name, and the engine's replay-time schema-hash check ([D10 v2](workflow-versioning.md)) surfaces the drift (see [Schema identity](step-engine.md#schema-identity-version-and-schemamismatchpolicy)). `retry = Backoff.exponential()` opts this step into 3 attempts with exponential backoff; the default is `RetryPolicy.none` — retries are opt-in per step, because a retried step must be idempotent ([D8](design-notes.md#core-bets)).
 - `delayUntil(name, duration)` is a durable sleep ([D4](design-notes.md#core-bets)): it journals a timer and **ends the invocation** with `WorkflowYieldedException` — nothing is parked, no coroutine sleeps. The `duration` above is spelled `24.hours` (`kotlin.time.Duration`, [#252](https://github.com/suspendo-dev/suspendo/issues/252), [D23](design-notes.md#core-bets)); the original `java.time.Duration` overload still compiles, and the `kotlin.time.Duration` twin refuses a non-finite duration — `Duration.INFINITE` (or its negation) — upfront with `IllegalArgumentException`. A `TimerPoller` re-invokes the workflow when the timer comes due (the mechanics are on the [step engine](step-engine.md) page), and runs orphaned by a dead process are adopted by a `PostgresWorker` via Postgres leases ([D5](design-notes.md#core-bets)); that worker wiring lives in the [Postgres journal](postgres-journal.md) page.
 
 ## 3. Wire the workers into Ktor

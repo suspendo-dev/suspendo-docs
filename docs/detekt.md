@@ -89,6 +89,8 @@ The analysis is purely syntactic — it runs on the Kotlin PSI without a compile
 
 Pair the rule with the [testkit](testkit.md): detekt catches the known offenders on every build, and the testkit's virtual clock and crash injection prove the replay behavior of everything that remains.
 
+One boundary worth naming: the rule guards determinism, not schema identity — since the 0.11.0 train that is engine-guarded ([D10 v2](workflow-versioning.md)): every step completion records a schema hash and the replay-time `SchemaMismatchPolicy` check surfaces payload drift, so no detekt rule ships for schemas (any schema-shaped lint is Tier-2 material deferred with [D14](design-notes.md#core-bets)).
+
 ## Reference
 
 - Rule source and rationale: the [`suspendo-detekt` module](https://github.com/suspendo-dev/suspendo/tree/main/suspendo-detekt)

@@ -46,7 +46,7 @@ Core robustness:
 Design docs (differentiation bets):
 
 - [x] Exactly-once side effects — design proposal (D12) ([#48](https://github.com/suspendo-dev/suspendo/issues/48), [D12](side-effects.md))
-- [x] Workflow versioning strategy — design proposal (D10) ([#49](https://github.com/suspendo-dev/suspendo/issues/49), [versioning](workflow-versioning.md))
+- [x] Workflow versioning strategy — design proposal (D10) ([#49](https://github.com/suspendo-dev/suspendo/issues/49), [versioning](workflow-versioning.md) — decided as D10 v2 and **shipped on the 0.11.0 train** ([milestone #16](https://github.com/suspendo-dev/suspendo/milestone/16), issues [#267](https://github.com/suspendo-dev/suspendo/issues/267)/[#268](https://github.com/suspendo-dev/suspendo/issues/268)/[#269](https://github.com/suspendo-dev/suspendo/issues/269)/[#270](https://github.com/suspendo-dev/suspendo/issues/270)): the per-step schema hash recorded on every completion, the replay-time `SchemaMismatchPolicy` check (`WARN_AND_CONTINUE` default / `FAIL_FAST` / `IGNORE`), the `version` knob on the typed step overloads, the `suspendo.step.schema.mismatch` counter, and the V12 migration; version routing stays deferred beyond 0.x)
 
 Reach:
 
