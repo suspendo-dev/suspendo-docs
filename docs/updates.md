@@ -4,7 +4,7 @@
 
 Signals ([D17](design-notes.md#core-bets)) are fire-and-forget: `Suspendo.sendSignal` delivers an event into a workflow but returns nothing the sender can wait on, so a caller cannot *ask a running workflow a question* and read its answer. Updates ([D19](design-notes.md#core-bets)) are the question channel — workflow-side `awaitUpdate` / `awaitUpdateOrNull` consume a typed update exactly like `awaitSignal` consumes a signal, `replyUpdate` journals the answer onto the wait row, and producer-side `Suspendo.sendUpdate` returns an `UpdateHandle` whose `reply(timeout)` polls the durable reply column (the DBOS `get_event` pattern). Under the hood an update row **is** a signal row — same `PENDING`/`CONSUMED` lifecycle, same FIFO-per-name claim, same dedup index — so the yield machinery stays byte-for-byte untouched and `SignalPoller` wakes update waits exactly like signal waits.
 
-**Decided, shipping in milestone 17 (M17):** the two items [D19](design-notes.md#core-bets) deferred are settled as [D24](design-notes.md#core-bets). Update-with-start arrives as `Suspendo.sendUpdateWithStart(...)`, a start-or-update entry over the same `UpdateJournal` rows and terminal-header checks — it starts the workflow (the body carried at the call site, D1's no-registry rule) when the id has no header, buffers into a running one, still rejects a terminal one, and dedups by the same idempotency key. The read-only query half arrives as the `RunQuery` capability — `Suspendo.queryRun(...)` and `Suspendo.readStepResult<T>(...)` plus a `GET {basePath}/runs/{workflowId}/snapshot` admin route — so a caller can see a run's step progress, pending timers, and open waits without hand-deriving them from `pollEvent`. This pointer is the only doc change until the implementation slices land; the full page updates ship with them.
+**Shipped in milestone 17 (M17):** the two items [D19](design-notes.md#core-bets) deferred are settled as [D24](design-notes.md#core-bets) and shipped. Update-with-start is `Suspendo.sendUpdateWithStart(...)`, a start-or-update entry over the same `UpdateJournal` rows and terminal-header checks — it starts the workflow (the body carried at the call site, D1's no-registry rule) when the id has no header, buffers into a running one, and still rejects a terminal one; the shipped contract is in [Update-with-start](#update-with-start) below. The read-only query half is the `RunQuery` capability — `Suspendo.queryRun(...)`, `Suspendo.readStepResult<T>(...)`, and the `GET {basePath}/runs/{workflowId}/snapshot` admin route — so a caller can see a run's step progress, pending timers, and open waits without hand-deriving them from `pollEvent`; it is documented on [run queries](run-query.md).
 
 ## Core API (`dev.suspendo.core`)
 
@@ -43,6 +43,26 @@ sealed interface SendUpdateResult {
     data class WorkflowAlreadyTerminal(val workflowId: WorkflowId) : SendUpdateResult
 }
 
+// Update-with-start (M17, D24): the sendUpdate parameter list plus the workflow body —
+// the body runs only on the start arm, in the caller's process
+suspend inline fun <reified T> Suspendo.sendUpdateWithStart(
+    journal: Journal,
+    workflowId: WorkflowId,
+    updateName: String,
+    payload: T?,
+    idempotencyKey: String? = null,
+    codec: StepCodec = JsonStepCodec(),
+    expiresAt: Instant? = null,
+    block: suspend WorkflowContext.() -> Unit,
+): SendUpdateWithStartResult
+
+sealed interface SendUpdateWithStartResult {
+    data class Started(val updateId: Long, val handle: UpdateHandle) : SendUpdateWithStartResult
+    data class Buffered(val updateId: Long, val handle: UpdateHandle) : SendUpdateWithStartResult
+    data class Duplicate(val updateId: Long, val handle: UpdateHandle) : SendUpdateWithStartResult
+    data class WorkflowAlreadyTerminal(val workflowId: WorkflowId) : SendUpdateWithStartResult
+}
+
 // Caller-side handle: polls the durable reply row — plain polling, never a caller-side yield
 class UpdateHandle(val updateId: Long) {
     suspend fun <R> reply(
@@ -54,7 +74,24 @@ class UpdateHandle(val updateId: Long) {
 }
 ```
 
-`UpdateJournal` is an optional backend capability extending `SignalJournal`, implemented by `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal`; calling `awaitUpdate`, `awaitUpdateOrNull`, `replyUpdate`, or `Suspendo.sendUpdate` on a journal without it fails fast with `UnsupportedOperationException`. Wait names (`name`) are unique per workflow invocation and shared with the `awaitSignal` registry — both wait kinds key the same D17 wait table, so registering the same name twice throws `DuplicateSignalWaitException`. Note the duration types: workflow-side waits take `kotlin.time.Duration`; the producer-side `reply` poll bound takes either — the `java.time.Duration` signature above, or a `kotlin.time.Duration` twin that converts and delegates to it ([#252](https://github.com/suspendo-dev/suspendo/issues/252), [D23](design-notes.md#core-bets)). The twin — `handle.reply<String>(timeout = 30.seconds)`, in the explicit-serializer form too — keeps the 500 ms `pollInterval` default and refuses `Duration.INFINITE` (or its negation) with `IllegalArgumentException`.
+`UpdateJournal` is an optional backend capability extending `SignalJournal`, implemented by `PostgresJournal`, `SqliteJournal`, and testkit `InMemoryJournal`; calling `awaitUpdate`, `awaitUpdateOrNull`, `replyUpdate`, `Suspendo.sendUpdate`, or `Suspendo.sendUpdateWithStart` on a journal without it fails fast with `UnsupportedOperationException`. Wait names (`name`) are unique per workflow invocation and shared with the `awaitSignal` registry — both wait kinds key the same D17 wait table, so registering the same name twice throws `DuplicateSignalWaitException`. Note the duration types: workflow-side waits take `kotlin.time.Duration`; the producer-side `reply` poll bound takes either — the `java.time.Duration` signature above, or a `kotlin.time.Duration` twin that converts and delegates to it ([#252](https://github.com/suspendo-dev/suspendo/issues/252), [D23](design-notes.md#core-bets)). The twin — `handle.reply<String>(timeout = 30.seconds)`, in the explicit-serializer form too — keeps the 500 ms `pollInterval` default and refuses `Duration.INFINITE` (or its negation) with `IllegalArgumentException`.
+
+## Update-with-start
+
+[Temporal's Update-with-Start](https://docs.temporal.io/develop/java/workflows/message-passing) — "start a Workflow Execution and execute an Update in the same operation" — is the answer to the webhook-before-start race `sendUpdate` cannot cover: an update sent to an id that has not started yet has nothing to buffer into and nothing to reject. `Suspendo.sendUpdateWithStart` ([D24](design-notes.md#core-bets), issue [#279](https://github.com/suspendo-dev/suspendo/issues/279)) ships that reach: the same parameter list as `sendUpdate` plus the workflow **body** carried at the call site, deciding all four outcomes in **one journal transaction** from the target's header state:
+
+| Header state at the send | Outcome | What happens |
+|---|---|---|
+| No header (never started, or pruned — a pruned id starting again is a first run per [D20](design-notes.md#core-bets)) | `Started` | one transaction claims the `RUNNING` header by insert (`ON CONFLICT DO NOTHING` — the D16 exactly-once role) and inserts the `PENDING` update row, then **the caller's process runs the carried body** as the run's first worker — because the just-inserted row is the earliest `PENDING` candidate at that name, the body's first `awaitUpdate` consumes it synchronously in-process, with no poller round trip |
+| Header `RUNNING` | `Buffered` | byte-for-byte `sendUpdate` semantics: the update buffers `PENDING` and the local body never runs — `SignalPoller` wakes the run at its next await point; a racing second start sees the claimed header in its own transaction and reduces to this arm, so two racing starts cannot double-run the body |
+| Duplicate `(workflowId, updateName, idempotencyKey)` | `Duplicate` | the [D19](design-notes.md#core-bets) dedup spans `PENDING` and consumed rows unchanged: a retried start-or-update gets a handle onto the **original** update, so a retry after a crash cannot double-start — the header claim is the second exactly-once guard beside the dedup |
+| Header terminal (`COMPLETED` / `FAILED`) | `WorkflowAlreadyTerminal` | the [D17](design-notes.md#core-bets) terminal check verbatim: the send is rejected without inserting an orphaned row — **an update never restarts a finished run**, because restarting would silently replay its journaled body; deliberate reopen stays an operator act (`AdminWriteOps.retry`) |
+
+Why the body travels at the call site: there is no reflective workflow registry ([D1](design-notes.md#core-bets) — the host owns the Kotlin lambda), so the start arm must carry the code. Only the transaction that claimed the header sees `Started`, and the body runs as a plain `Suspendo.workflow` call — a body that reaches an unresolved wait ends the call with a `WorkflowYieldedException` like every worker invocation, leaving nothing parked in the caller's process. The result is returned after the start arm's body finishes or yields; the `Started.handle` polls the durable reply (`UpdateHandle.reply`) that the body — or a later wake — writes via `replyUpdate`.
+
+The prune boundary ([D20](design-notes.md#core-bets)) is the transaction order itself: a claimed `RUNNING` header is invisible to a prune (its selection is terminal-only, so a start cannot be pruned out from under the running body), and a `WorkflowAlreadyTerminal` observed a tick before a prune committed is followed by a clean first start on retry.
+
+`sendUpdateWithStart` is a new entry with a new sealed result type — deliberately not a widening of `SendUpdateResult`, so no existing exhaustive `when` recompiles. Like every caller-side update entry it never belongs inside a workflow body: the carried body is a workflow invocation and the entry re-enters the journal outside any run ([D1](design-notes.md#core-bets)/[D2](design-notes.md#core-bets)) — the same structural exclusion `UpdateHandle.reply` documents above.
 
 ## A complete round trip
 
