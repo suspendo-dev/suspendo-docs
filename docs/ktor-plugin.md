@@ -81,6 +81,10 @@ install(Suspendo) {
   per-status step counts, last activity, lease pair (each field present
   only where the backend reports it honestly).
 - `GET {basePath}/runs/{workflowId}` — one run summary.
+- `GET {basePath}/runs/{workflowId}/snapshot` — one run's typed snapshot: the
+  run header (`status`, `updatedAt`, `fence`), payload-less step rows, the
+  pending timers with their deadlines, and the open waits (issue #278; the
+  shape is [`Suspendo.queryRun`](run-query.md)'s answer).
 - `POST {basePath}/runs/{workflowId}/retry` — clears any expired lease and
   marks failed steps retryable so a worker adopts the run again. Completed
   steps stay skipped on replay. The retry bumps the run header's admin fence
@@ -117,6 +121,7 @@ Status codes:
 |---|---|---|---|---|
 | `GET {basePath}/runs` | `200` JSON array | — | — | lacks `RunListing` |
 | `GET {basePath}/runs/{workflowId}` | `200` run summary | unknown id | — | lacks `RunListing` |
+| `GET {basePath}/runs/{workflowId}/snapshot` | `200` run snapshot (header, steps, timers, open waits) | never-started id (no header and no child rows) | — | lacks `RunQuery` |
 | `POST {basePath}/runs/{workflowId}/retry` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
 | `POST {basePath}/runs/{workflowId}/kill` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
 | `GET {basePath}/queues` | `200` JSON array of registered queues with `depth` and `dead` counts | — | — | lacks `QueueJournal` |
@@ -137,6 +142,8 @@ at startup with a clear message. Write routes bind optionally to
 `dev.suspendo.core.AdminWriteOps` (implemented by `PostgresJournal`, absent
 on `InMemoryJournal`): when absent, read routes work normally and write
 routes answer `501`.
+
+The snapshot route binds the same way to `dev.suspendo.core.RunQuery` (implemented by `PostgresJournal`, `SqliteJournal`, and the testkit `InMemoryJournal`): when absent it answers `501` while the other routes work normally; the full snapshot contract lives on [run queries](run-query.md).
 
 Responses go through Ktor's standard JSON content negotiation; the plugin
 installs kotlinx-serialization JSON when admin is enabled. If you configure

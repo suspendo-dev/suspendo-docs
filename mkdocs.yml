@@ -51,6 +51,7 @@ nav:
       - Signals: signals.md
       - Updates: updates.md
       - Outbound events: events.md
+      - Run queries: run-query.md
       - Durable queues: queues.md
       - Exactly-once side effects: side-effects.md
   - Storage & operations:
