@@ -100,10 +100,13 @@ install(Suspendo) {
   re-adopt or retry the run") instead of resurrecting the killed run, and the
   queue poller's boundary header verdict is skipped the same way.
 
-The same `admin { ... }` block also mounts the queue operator routes over
-`dev.suspendo.core.QueueJournal` (issue #124) — see the
-[queues guide's admin surface section](queues.md#admin-surface) — and the
-retention operator routes over `dev.suspendo.core.RetentionOps` (issue
+The same `admin { ... }` block also mounts the schedule operator routes over
+`dev.suspendo.core.ScheduleJournal` (list, pause, resume, trigger, delete,
+backfill — issue #292) — see the
+[scheduled workflows guide's admin routes section](scheduled-workflows.md#admin-http-routes)
+— the queue operator routes over `dev.suspendo.core.QueueJournal` (issue #124)
+— see the [queues guide's admin surface section](queues.md#admin-surface) —
+and the retention operator routes over `dev.suspendo.core.RetentionOps` (issue
 [#120](https://github.com/suspendo-dev/suspendo/issues/120)):
 
 - `GET {basePath}/retention/count?retention=PT168H` — the dry run: how many
