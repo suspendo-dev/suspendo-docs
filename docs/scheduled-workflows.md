@@ -75,13 +75,13 @@ DST transitions follow `ZonedDateTime.of` honestly: nonexistent spring-forward w
 ### Startup reconciliation and lifecycle
 
 - **Idempotent upsert:** `Suspendo.applySchedules` inserts missing specs as `ACTIVE`, leaves unchanged specs untouched (preserving `status`, `nextDueAt`, `lastFiredAt`, `activeWorkflowId`), and updates modified specs in place (recomputing `nextDueAt` only when `trigger` or `zone` changed; a `PAUSED` schedule stays `PAUSED`).
-- **Safe rolling deploys:** `applySchedules` never deletes schedules absent from `specs` so one replica cannot drop another replica's schedules during a rollout. Remove obsolete rows explicitly with `ScheduleJournal.deleteSchedule(id)`.
+- **Safe rolling deploys:** `applySchedules` never deletes schedules absent from `specs` so one replica cannot drop another replica's schedules during a rollout. Remove obsolete rows explicitly with `ScheduleJournal.deleteSchedule(id)` (or the `POST {basePath}/schedules/{scheduleId}/delete` admin route).
 - **Deterministic workflow IDs:** Every claimed tick runs under `scheduleWorkflowId(scheduleId, scheduledAt)` — `schedule:<id>:<epochSecond>` — with a Postgres `ON CONFLICT DO NOTHING` guard on `suspendo_workflows`, ensuring competing workers never mint two runs for the same firing.
 - **Pause/delete never kill live runs:** Pausing (`PAUSED`) or deleting a schedule stops **future** ticks only; already-started workflow runs continue to completion ([D9](design-notes.md#core-bets)).
 
 ### Backfill and trigger-on-demand
 
-- **Backfill:** `Suspendo.backfillSchedule(journal, scheduleId, from, to)` fires the deterministic workflow ids for every tick in the inclusive `[from, to]` window (also available as `ScheduleJournal.backfillSchedule` and `SchedulePoller.backfill`). Already-started/completed ticks are skipped by the same workflow-id guard the poller uses, so re-running a backfill is safe and racing workers cannot mint duplicates. Windows are bounded by `BackfillBounds` (default: 31 days, 1000 ticks — larger windows fail fast with `IllegalArgumentException` instead of silently looping). If a handler fails, `SchedulePoller.backfill` still executes every remaining claimed tick in the window and then rethrows the first failure with the later ones attached as suppressed exceptions; a `CancellationException` still aborts the remaining ticks immediately.
+- **Backfill:** `Suspendo.backfillSchedule(journal, scheduleId, from, to)` fires the deterministic workflow ids for every tick in the inclusive `[from, to]` window (also available as `ScheduleJournal.backfillSchedule`, `SchedulePoller.backfill`, and the `POST {basePath}/schedules/{scheduleId}/backfill` admin route). Already-started/completed ticks are skipped by the same workflow-id guard the poller uses, so re-running a backfill is safe and racing workers cannot mint duplicates. Windows are bounded by `BackfillBounds` (default: 31 days, 1000 ticks — larger windows fail fast with `IllegalArgumentException` instead of silently looping). If a handler fails, `SchedulePoller.backfill` still executes every remaining claimed tick in the window and then rethrows the first failure with the later ones attached as suppressed exceptions; a `CancellationException` still aborts the remaining ticks immediately.
 - **Trigger-on-demand:** `SchedulePoller.triggerNow(scheduleId)` (and the `POST {basePath}/schedules/{scheduleId}/trigger` admin route) claims and starts the next due tick immediately, respecting the schedule's overlap policy: under overlap `SKIP` a running tick yields `TriggerScheduleResult.OverlapSkipped` (`409 Conflict` over HTTP) and `nextDueAt` is untouched; a `PAUSED` or completed schedule yields `NotActive` (`409`), and an already-existing tick id yields `AlreadyTriggered` (`409`).
 
 ## Storage migrations
@@ -118,7 +118,7 @@ install(Suspendo) {
             step("send-digest") { mailer.sendDigest(rows) }
         }
     }
-    admin { basePath = "/admin" } // optional: exposes schedule list / pause / resume
+    admin { basePath = "/admin" } // optional: exposes the schedule operator routes (list / pause / resume / trigger / delete / backfill)
 }
 ```
 
@@ -126,7 +126,7 @@ You can also populate `specs += ...` and `handlers[id] = ...` directly inside `s
 
 ### Admin HTTP routes
 
-When `admin { ... }` is enabled alongside a `ScheduleJournal`-capable backend, Suspendo mounts four minimal operational routes under `{basePath}` (schedules remain code-declared — there is no create-over-HTTP endpoint):
+When `admin { ... }` is enabled alongside a `ScheduleJournal`-capable backend, Suspendo mounts six minimal operational routes under `{basePath}` (schedules remain code-declared — there is no create-over-HTTP endpoint):
 
 | Route | `200` / `202` | `404` | `409` | `501` |
 |---|---|---|---|---|
@@ -134,6 +134,10 @@ When `admin { ... }` is enabled alongside a `ScheduleJournal`-capable backend, S
 | `POST {basePath}/schedules/{scheduleId}/pause` | `202` transitioned to `PAUSED` | unknown id | not `ACTIVE` | lacks `ScheduleJournal` |
 | `POST {basePath}/schedules/{scheduleId}/resume` | `202` transitioned to `ACTIVE` | unknown id | not `PAUSED` | lacks `ScheduleJournal` |
 | `POST {basePath}/schedules/{scheduleId}/trigger` | `202` next due tick claimed and its handler launched (returns `workflowId` + `scheduledAt`) | unknown id | overlap `SKIP` with a running tick, schedule not `ACTIVE`, or the tick's workflow id already exists (e.g. pre-backfilled) | lacks `ScheduleJournal` |
+| `POST {basePath}/schedules/{scheduleId}/delete` | `202` schedule row deleted (legal from both `ACTIVE` and `PAUSED`; future ticks stop, already-started runs continue) | unknown id | — (no conflict arm) | lacks `ScheduleJournal` |
+| `POST {basePath}/schedules/{scheduleId}/backfill?from=&to=[&maxWindow=&maxTicks=]` | `200` JSON array of claimed ticks (`scheduleId` + `workflowId` + `scheduledAt` per tick; a retried request dedups to an empty list) | unknown id | — | lacks `ScheduleJournal` |
+
+The backfill route additionally answers `400` for a missing or unparsable `from`/`to` (ISO-8601 instants), an invalid `maxWindow` (an ISO-8601 duration overriding 31 days) or `maxTicks` (a positive integer overriding 1000), or a window that violates the bounds (`from` after `to`, or a span over `maxWindow`) — refused before the journal is consulted, and the journal re-checks the whole window before its first insert, so a refused request writes **zero** workflow headers and a retried request stays safe.
 
 ## Wiring into Spring Boot
 
