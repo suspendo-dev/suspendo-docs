@@ -2,7 +2,7 @@
 
 > **Status:** Shipped. The D12 primitive — `WorkflowContext.sideEffect`, `SideEffectJournal`, `SideEffectRecoveryPolicy`, `SideEffectOutcomeUnknownException`, `SideEffectFailedException`, Postgres V2 DDL (`db/V2__create_side_effect_journal.sql`), SQLite auto-provisioned table, testkit `InMemoryJournal` + `WorkflowRun.sideEffect`, and `AbstractSideEffectJournalContract` — landed in 0.3.0 ([#77](https://github.com/suspendo-dev/suspendo/issues/77), design proposal [#48](https://github.com/suspendo-dev/suspendo/issues/48), [D12](design-notes.md#core-bets)).
 >
-> The resolution tooling shipped in 0.4.0 ([#92](https://github.com/suspendo-dev/suspendo/issues/92)): `SideEffectResolutionOps` (lease-guarded `resolveCompleted` / `resolveFailed` / `allowRetry`), the admin HTTP routes, the `suspendo.sideeffects.unknown` Micrometer gauge, and the `maxKeyAge` key-TTL guard. Transactional step-row pairing and `isOutcomeKnownFailed` remain deferred and are tracked in Section 5.
+> The resolution tooling shipped in 0.4.0 ([#92](https://github.com/suspendo-dev/suspendo/issues/92)): `SideEffectResolutionOps` (lease-guarded `resolveCompleted` / `resolveFailed` / `allowRetry`), the admin HTTP routes, the `suspendo.sideeffects.unknown` Micrometer gauge, and the `maxKeyAge` key-TTL guard. The known-failed outcome predicate `isOutcomeKnownFailed` shipped on the 0.12.0 train ([#290](https://github.com/suspendo-dev/suspendo/issues/290) — [Section 3.2](#32-workflowcontextsideeffect-surface)); transactional step-row pairing remains deferred and is tracked in Section 5.
 
 **The question:** *My step charges a credit card, sends an email, or calls a
 third-party payment API — how do I prevent crash recovery, timeouts, and retries
@@ -525,9 +525,12 @@ public suspend fun sideEffect(
     timeout: KotlinDuration = KotlinDuration.INFINITE,
     retry: RetryPolicy = RetryPolicy.none,
     maxKeyAge: KotlinDuration? = null, // added in 0.4.0: refuse intents older than this
+    isOutcomeKnownFailed: (Throwable) -> Boolean = { false }, // added in 0.12.0: classify deterministic body failures as FAILED
     block: suspend (persistedKey: String) -> String?,
 ): String?
 ```
+
+**Known-failed outcomes (`isOutcomeKnownFailed`, 0.12.0).** When the block throws and the predicate matches the failure under `FAIL_WITH_MANUAL_RESOLUTION`, the engine commits the terminal `FAILED` verdict via `SideEffectJournal.failSideEffect` and throws `SideEffectFailedException` instead of escalating to manual resolution — the caller has declared the outcome definitively known, so replays keep failing with the same exception and no operator round-trip is needed. The predicate is consulted only for a deterministic body failure: never an engine timeout (`timeout` firing leaves the remote outcome unknown by definition, and still escalates), never a cancellation or `WorkflowYieldedException` (D9), and not on replay of an `INTENT_RECORDED` row (nothing in-process to classify — a matched predicate cannot turn a crash window into a verdict). It is out of scope under `IDEMPOTENT_RETRY` entirely, and defaults to `{ false }`, so call sites without it escalate exactly as before. `TestWorkflowEngine.WorkflowRun.sideEffect` mirrors the parameter.
 
 ### 3.3 Exact state machine and interaction with D8, D9, and D11
 
@@ -801,13 +804,13 @@ Here is what happens in every failure window after `"load-order"` is `COMPLETED`
 - **Micrometer gauge** `suspendo.sideeffects.unknown` (`suspendo-micrometer`) — fails fast when the journal lacks `SideEffectResolutionOps`.
 - **`maxKeyAge` key-TTL guard** — `maxKeyAge: Duration?` on `WorkflowContext.sideEffect` and `WorkflowRun.sideEffect` fails fast with `SideEffectOutcomeUnknownException` even under `IDEMPOTENT_RETRY` when the persisted `INTENT_RECORDED` row is older than `maxKeyAge` (e.g., 23 hours for Stripe API v1).
 
+### Shipped on the 0.12.0 train ([#290](https://github.com/suspendo-dev/suspendo/issues/290))
+
+- **Known-failed exception predicate** — `isOutcomeKnownFailed: (Throwable) -> Boolean = { false }` on `WorkflowContext.sideEffect` and `WorkflowRun.sideEffect` (surface in [Section 3.2](#32-workflowcontextsideeffect-surface)): under `FAIL_WITH_MANUAL_RESOLUTION`, a matched deterministic body failure (e.g., HTTP 400 validation or 402 Card Declined) commits the terminal `FAILED` verdict via `SideEffectJournal.failSideEffect` and throws `SideEffectFailedException` instead of escalating to manual resolution. Consulted only for a deterministic `BODY_FAILURE` — never an engine timeout (the remote outcome is unknown by definition), never a cancellation or `WorkflowYieldedException` (D9), not on replay of an `INTENT_RECORDED` row (nothing in-process to classify) — and entirely out of scope under `IDEMPOTENT_RETRY`; the default `{ false }` keeps the fail-closed escalation for every existing call site.
+
 ### Explicitly deferred (follow-up slices)
 
 - **Transactional step-row pairing** — pairing a side-effect verdict with the `suspendo_step_journal` row of the step that hosted it in one transaction (the `SideEffectResolutionOps` half of this item shipped in 0.4.0).
-- **Known-failed exception predicate** (`isOutcomeKnownFailed: (Throwable) ->
-  Boolean = { false }`) — allowing callers under `FAIL_WITH_MANUAL_RESOLUTION`
-  to classify deterministic pre-commit rejections (e.g., HTTP 400 validation or
-  402 Card Declined) as `FAILED` rather than `INTENT_RECORDED`.
 - **Co-located SQL `@Transaction` steps** (DBOS-style shared JDBC `Connection`
   committing application tables and journal rows in one Postgres transaction) —
   complementary pattern, separate design doc.
