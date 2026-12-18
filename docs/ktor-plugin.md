@@ -166,6 +166,16 @@ Deliberate scope choices:
 Protect `{basePath}` in production (auth middleware or network policy) —
 the routes expose journal state to anyone who can reach them.
 
+A web console over these same surfaces is decided as [D25](design-notes.md) in
+the design notes: a new optional `suspendo-console` module installed beside
+this plugin in the same Ktor application — your own middleware guards it (the
+console ships no auth of its own), server-rendered HTML with no JavaScript,
+reading the same core capabilities these routes read — with the page-by-page
+GO/no-go list (runs, run detail with the snapshot and typed peek, queues,
+schedules with backfill, side-effect resolution, retention, metrics summary)
+and a slicing plan. Nothing ships yet; until it does, the admin routes above
+are the operator surface.
+
 ### The RunListing capability
 
 The read API behind the run routes (issue #26): list the workflow runs a journal currently stores, one summary per run — the foundation the admin endpoints and the metrics page build on. Journals opt in via the optional `dev.suspendo.core.RunListing` capability (the same pattern as the `StepStatusCounts` capability behind the [Micrometer gauges](metrics.md)); it is deliberately not part of the journal protocol, because its lease and timestamp fields are backend-defined.
