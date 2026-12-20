@@ -16,7 +16,7 @@ transaction at the default READ COMMITTED level.
 
 ## Schema
 
-The module ships the schema as classpath migration resources and never auto-migrates — you apply them, in order, against your database. The full chain, V1 through V12 (each later migration is additive and belongs to an optional feature; apply the ones your application uses, or all of them):
+The module ships the schema as classpath migration resources and never auto-migrates — you apply them, in order, against your database. The full chain, V1 through V13 (each later migration is additive and belongs to an optional feature; apply the ones your application uses, or all of them):
 
 | Migration | Adds | For |
 |---|---|---|
@@ -32,8 +32,9 @@ The module ships the schema as classpath migration resources and never auto-migr
 | `db/V10__queue_controls.sql` | no new table — the `priority` and `claimed_at` columns on `suspendo_queue_items` plus the index swap behind priority dispatch, DB-clock rate limits, and bounded-depth rejection | queue controls (issue [#167](https://github.com/suspendo-dev/suspendo/issues/167)) |
 | `db/V11__run_fence.sql` | no new table — one additive column, `suspendo_workflows.fence bigint NOT NULL DEFAULT 0`: every admin write (`kill`, `retry`) bumps it in its own transaction, and the engine's guarded access fences off any writer that saw the run before the write | the admin fence (issue [#223](https://github.com/suspendo-dev/suspendo/issues/223)) |
 | `db/V12__add_step_schema_hash.sql` | no new table — one additive column, `suspendo_step_journal.schema_hash text NULL`: the SHA-256 fingerprint of the step's decoded shape (the canonical `SerialDescriptor` tree for typed steps, the `raw` token for untyped ones) written with every `COMPLETED` completion; pre-V12 rows keep `NULL`, and a `NULL` hash never mismatches on replay | the workflow-versioning guardrails ([D10 v2](workflow-versioning.md), issue [#267](https://github.com/suspendo-dev/suspendo/issues/267)) |
+| `db/V13__queue_pause.sql` | one additive table, `suspendo_queue_controls(queue_name text PRIMARY KEY, paused boolean NOT NULL DEFAULT false)` — the operator pause / resume dispatch gate: one row per paused (or once-paused) queue, read by `claimNextItem` inside its per-queue advisory lock | [pausing and resuming a queue](queues.md#pausing-and-resuming-a-queue) (issue [#291](https://github.com/suspendo-dev/suspendo/issues/291)) |
 
-V6, V7, V10, V11, and V12 are rerunnable — their DDL is `ADD COLUMN IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS`, so re-applying one is a clean no-op (pinned by a double-apply spec, issue [#243](https://github.com/suspendo-dev/suspendo/issues/243)).
+V6, V7, V10, V11, V12, and V13 are rerunnable — their DDL is `ADD COLUMN IF NOT EXISTS` / `DROP CONSTRAINT IF EXISTS` / `CREATE TABLE IF NOT EXISTS`, so re-applying one is a clean no-op (pinned by a double-apply spec, issue [#243](https://github.com/suspendo-dev/suspendo/issues/243)).
 
 Apply `db/V1__create_step_journal.sql` (classpath resource of the module) to your database before use:
 

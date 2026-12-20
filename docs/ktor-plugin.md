@@ -193,6 +193,8 @@ Each `RunSummary` carries:
 
 Runs are listed in deterministic `workflowId` order — the stable order admin tooling renders.
 
+Both the route and the capability take optional filters (issue [#287](https://github.com/suspendo-dev/suspendo/issues/287)): `GET {basePath}/runs?since=<ISO-8601 instant>&limit=<positive integer>` and `journal.runs(RunListFilter(since = ..., limit = ...))` list only runs whose `lastActivityAt` is **strictly after** `since` — a keyset cursor: re-fetch with the previous page's last `lastActivityAt` and it is never repeated — capped at `limit` rows of the same deterministic order. Every SQL backend applies both inside its query (`HAVING max(updated_at) > ?` / `LIMIT ?`), never by trimming an unbounded result, and an absent parameter means unfiltered — the route deliberately has no default page size. An invalid value answers `400` before the journal is consulted; a non-positive `limit` fails the capability call fast; the testkit `InMemoryJournal`, which records no timestamps, honestly lists nothing for a given `since`.
+
 Backend semantics:
 
 - `PostgresJournal` computes the whole listing in one `GROUP BY workflow_id` scan over the journal table: pivoted per-status counts, `max(updated_at)` as last activity (database time — the [clock contract](postgres-journal.md#clock-contract)), and the lease pair only while it is unexpired (`lease_until > now()`). A run whose steps are all terminal lists with no lease.
