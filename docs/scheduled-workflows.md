@@ -128,16 +128,18 @@ You can also populate `specs += ...` and `handlers[id] = ...` directly inside `s
 
 When `admin { ... }` is enabled alongside a `ScheduleJournal`-capable backend, Suspendo mounts six minimal operational routes under `{basePath}` (schedules remain code-declared — there is no create-over-HTTP endpoint):
 
-| Route | `200` / `202` | `404` | `409` | `501` |
-|---|---|---|---|---|
-| `GET {basePath}/schedules` | `200` JSON array of schedule records | — | — | lacks `ScheduleJournal` |
-| `POST {basePath}/schedules/{scheduleId}/pause` | `202` transitioned to `PAUSED` | unknown id | not `ACTIVE` | lacks `ScheduleJournal` |
-| `POST {basePath}/schedules/{scheduleId}/resume` | `202` transitioned to `ACTIVE` | unknown id | not `PAUSED` | lacks `ScheduleJournal` |
-| `POST {basePath}/schedules/{scheduleId}/trigger` | `202` next due tick claimed and its handler launched (returns `workflowId` + `scheduledAt`) | unknown id | overlap `SKIP` with a running tick, schedule not `ACTIVE`, or the tick's workflow id already exists (e.g. pre-backfilled) | lacks `ScheduleJournal` |
-| `POST {basePath}/schedules/{scheduleId}/delete` | `202` schedule row deleted (legal from both `ACTIVE` and `PAUSED`; future ticks stop, already-started runs continue) | unknown id | — (no conflict arm) | lacks `ScheduleJournal` |
-| `POST {basePath}/schedules/{scheduleId}/backfill?from=&to=[&maxWindow=&maxTicks=]` | `200` JSON array of claimed ticks (`scheduleId` + `workflowId` + `scheduledAt` per tick; a retried request dedups to an empty list) | unknown id | — | lacks `ScheduleJournal` |
+| Route | `200` / `202` | `404` | `409` | `501` | Console form |
+|---|---|---|---|---|---|
+| `GET {basePath}/schedules` | `200` JSON array of schedule records | — | — | lacks `ScheduleJournal` | the list |
+| `POST {basePath}/schedules/{scheduleId}/pause` | `202` transitioned to `PAUSED` | unknown id | not `ACTIVE` | lacks `ScheduleJournal` | Pause |
+| `POST {basePath}/schedules/{scheduleId}/resume` | `202` transitioned to `ACTIVE` | unknown id | not `PAUSED` | lacks `ScheduleJournal` | Resume |
+| `POST {basePath}/schedules/{scheduleId}/trigger` | `202` next due tick claimed and its handler launched (returns `workflowId` + `scheduledAt`) | unknown id | overlap `SKIP` with a running tick, schedule not `ACTIVE`, or the tick's workflow id already exists (e.g. pre-backfilled) | lacks `ScheduleJournal` | Trigger now |
+| `POST {basePath}/schedules/{scheduleId}/delete` | `202` schedule row deleted (legal from both `ACTIVE` and `PAUSED`; future ticks stop, already-started runs continue) | unknown id | — (no conflict arm) | lacks `ScheduleJournal` | none — this route only |
+| `POST {basePath}/schedules/{scheduleId}/backfill?from=&to=[&maxWindow=&maxTicks=]` | `200` JSON array of claimed ticks (`scheduleId` + `workflowId` + `scheduledAt` per tick; a retried request dedups to an empty list) | unknown id | — | lacks `ScheduleJournal` | Backfill |
 
 The backfill route additionally answers `400` for a missing or unparsable `from`/`to` (ISO-8601 instants), an invalid `maxWindow` (an ISO-8601 duration overriding 31 days) or `maxTicks` (a positive integer overriding 1000), or a window that violates the bounds (`from` after `to`, or a span over `maxWindow`) — refused before the journal is consulted, and the journal re-checks the whole window before its first insert, so a refused request writes **zero** workflow headers and a retried request stays safe.
+
+The last column is the opt-in [web console](console.md#schedules) (ships in 0.12.0), whose Schedules page mirrors five of the six routes as plain forms over the same `ScheduleJournal` capability — on its own `basePath`, without `admin { ... }`. A form's outcome arrives as a redirect carrying a message instead of a status code: every refusal above (and every `TriggerScheduleResult` arm) renders as that message, the backfill form surfaces the same `BackfillBounds` guardrails and validates the window before the journal is consulted, and each form takes a schedule id you type into a field. Delete has no console form.
 
 ## Wiring into Spring Boot
 

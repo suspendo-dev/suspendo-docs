@@ -60,6 +60,7 @@ nav:
       - Journal retention: retention.md
       - Timer poller wiring: timer-poller-wiring.md
       - Metrics: metrics.md
+      - Web console: console.md
       - Testkit: testkit.md
       - Detekt rules: detekt.md
   - Framework integrations:
