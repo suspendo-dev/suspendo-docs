@@ -52,7 +52,7 @@ Every JVM competitor today (Temporal, DBOS, JobRunr, Restate) is Java-idiomatic:
 - **Outbound events** — a workflow publishes durable, latest-write-wins state that any caller reads with a single poll ([outbound events](events.md)).
 - **Durable queues** — enqueue from one service, consume durably in another, with a per-queue failure policy ([queues](queues.md)).
 - **Exactly-once side effects** — a write-ahead idempotency primitive for calls that must not run twice ([side effects](side-effects.md)).
-- **Operability** — admin routes, [Micrometer gauges](metrics.md), opt-in [journal retention](retention.md) for terminal-run history, a Spring health indicator, and a [testkit](testkit.md) with virtual time and crash injection.
+- **Operability** — admin routes, an opt-in [web console](console.md) (ships in 0.12.0), [Micrometer gauges](metrics.md), opt-in [journal retention](retention.md) for terminal-run history, a Spring health indicator, and a [testkit](testkit.md) with virtual time and crash injection.
 
 Runnable apps for each of these stories live in the [examples](https://github.com/suspendo-dev/examples) repository.
 

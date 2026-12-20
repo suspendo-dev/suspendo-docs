@@ -200,7 +200,7 @@ A reply row deleted under the operator's journal is not a timeout: if [D20](desi
 
 ## Wiring into Ktor
 
-Updates need **no new poller wiring**: an update wait is a signal wait, so the opt-in `signals { ... }` block on the [Ktor plugin](ktor-plugin.md) — the `SignalPoller` scan loop started on `ApplicationStarted` and stopped before worker drain — already wakes runs waiting on `awaitUpdate` (see the `signals { ... }` block in the round-trip above; the running job is exposed at `application.attributes[SuspendoSignalPollerJobKey]`). The producer side is just `Suspendo.sendUpdate` from a route, as shown above.
+Updates need **no new poller wiring**: an update wait is a signal wait, so the opt-in `signals { ... }` block on the [Ktor plugin](ktor-plugin.md) — the `SignalPoller` scan loop started on `ApplicationStarted` and stopped before worker drain — already wakes runs waiting on `awaitUpdate` (see the `signals { ... }` block in the round-trip above; the running job is exposed at `application.attributes[SuspendoSignalPollerJobKey]`). The producer side is just `Suspendo.sendUpdate` from a route, as shown above. An operator gets the read-only half without wiring: the opt-in [web console](console.md#run-detail) (ships in 0.12.0) lists a run's open waits — update waits included, with the update name, the signal name, and the pinned deadline — on its Run detail page, straight from the [run snapshot](run-query.md). The console has no form that sends an update; the producer side stays your code.
 
 ## Wiring into Spring Boot
 

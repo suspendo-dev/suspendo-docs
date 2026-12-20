@@ -123,12 +123,14 @@ Starting the context with the loop enabled but `retention-millis` absent or non-
 
 With [`admin { ... }`](ktor-plugin.md#admin-routes-run-listing-over-http) enabled, two operator routes are mounted under the same `basePath` as the run-listing routes:
 
-| Route | Success | Errors |
-|---|---|---|
-| `GET {basePath}/retention/count?retention=PT168H` | `200` — `{"prunable": N}`, the dry run; deletes nothing | `400` missing / unparsable / negative `retention` (an ISO-8601 duration); `501` journal lacks `RetentionOps` |
-| `POST {basePath}/retention/prune?retention=PT168H&batchSize=100` | `200` — the full per-table `PruneResult` counts; executes exactly **one** bounded prune | `400` invalid `retention` or non-positive `batchSize`; `501` journal lacks `RetentionOps` |
+| Route | Success | Errors | Console form |
+|---|---|---|---|
+| `GET {basePath}/retention/count?retention=PT168H` | `200` — `{"prunable": N}`, the dry run; deletes nothing | `400` missing / unparsable / negative `retention` (an ISO-8601 duration); `501` journal lacks `RetentionOps` | Count (dry run) |
+| `POST {basePath}/retention/prune?retention=PT168H&batchSize=100` | `200` — the full per-table `PruneResult` counts; executes exactly **one** bounded prune | `400` invalid `retention` or non-positive `batchSize`; `501` journal lacks `RetentionOps` | Prune one batch |
 
 `batchSize` defaults to 100 when absent and is capped at 1000 per request — a large backlog is drained by repeating the call, not by one giant delete. Protect `{basePath}` in production like the rest of the admin surface.
+
+The last column is the opt-in [web console](console.md#retention) (ships in 0.12.0), whose Retention page mirrors both routes as plain forms over the same `RetentionOps` capability — on its own `basePath`, without `admin { ... }`. The dry run is a **Count** form that deletes nothing; **Prune one batch** executes exactly one bounded prune with the same `batchSize` default and cap, and returns the per-table counts as a message on the redirected page instead of a JSON body. The page states the no-prune-all posture itself: there is no button that deletes everything. Its scheduled-prune line reports only what the console can observe — whether the Ktor `retention { ... }` loop registered in the same application (never its configured retention or batch size; a Spring-hosted pruner is invisible to it) — and the page cannot start, stop, or reconfigure that loop.
 
 ### Micrometer meters
 

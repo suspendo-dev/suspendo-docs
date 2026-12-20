@@ -70,6 +70,10 @@ Suspendo.workflow(id, journal, onSchemaMismatch = mismatchMetrics::onSchemaMisma
 
 Incrementing before `bindTo` fails fast with `IllegalStateException` instead of dropping counts silently (the `incrementPruned` rule), and the single series is created at bind time at zero, so it exists before the first mismatch; optional extra `Iterable<Tag>` entries distinguish hosts in one process. What a schema hash is, the NULL rule, and the three policies are on the [workflow versioning](workflow-versioning.md) page; the step-engine page documents the [replay check](step-engine.md#schema-identity-version-and-schemamismatchpolicy).
 
+## The web console's Metrics page
+
+The opt-in [web console](console.md#metrics) (ships in 0.12.0) has a Metrics page that reads the same journal capabilities these gauges poll — steps by status through `StepStatusCounts`, queue depth and dead through `QueueJournal` over the declared specs — plus schedule rows by status and the open-waits total across every listed run. It depends on nothing in `suspendo-micrometer` and registers no meter: a number renders only when an operator loads the page, so it is a page for a human, not a monitoring feed. Three meters the page does not read — `suspendo.sideeffects.unknown`, `suspendo.step.schema.mismatch`, `suspendo.step.duration` — it links to instead, and only when the host sets the console's `metricsPath`; those live here, in your metrics system.
+
 ## Journal capability semantics
 
 The journal must implement the optional `dev.suspendo.core.StepStatusCounts` capability. Semantics follow each backend's durable storage model:
