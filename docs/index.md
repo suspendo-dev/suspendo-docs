@@ -52,7 +52,7 @@ Every JVM competitor today (Temporal, DBOS, JobRunr, Restate) is Java-idiomatic:
 - **Outbound events** — a workflow publishes durable, latest-write-wins state that any caller reads with a single poll ([outbound events](events.md)).
 - **Durable queues** — enqueue from one service, consume durably in another, with a per-queue failure policy ([queues](queues.md)).
 - **Exactly-once side effects** — a write-ahead idempotency primitive for calls that must not run twice ([side effects](side-effects.md)).
-- **Operability** — admin routes, an opt-in [web console](console.md) (ships in 0.12.0), [Micrometer gauges](metrics.md), opt-in [journal retention](retention.md) for terminal-run history, a Spring health indicator, and a [testkit](testkit.md) with virtual time and crash injection.
+- **Operability** — admin routes in [Ktor](ktor-plugin.md#admin-routes-run-listing-over-http) and in the [Spring Boot starter](spring-integration.md#admin-endpoints) (the Boot ones ship in 0.12.0), an opt-in [web console](console.md) (ships in 0.12.0), [Micrometer gauges](metrics.md), opt-in [journal retention](retention.md) for terminal-run history, a Spring health indicator, and a [testkit](testkit.md) with virtual time and crash injection.
 
 Runnable apps for each of these stories live in the [examples](https://github.com/suspendo-dev/examples) repository.
 
@@ -64,9 +64,9 @@ Runnable apps for each of these stories live in the [examples](https://github.co
 | `suspendo-postgres` | journal & lease storage on Postgres |
 | `suspendo-sqlite` | journal backend for tests and small deployments |
 | `suspendo-ktor` | Ktor plugin: worker lifecycle, drain-aware shutdown, admin routes |
-| `suspendo-spring` / `suspendo-spring-boot-starter` | Spring worker host, Boot autoconfiguration, health indicator |
-| `suspendo-micrometer` | Micrometer gauges |
-| `suspendo-detekt` | detekt rule set: flags non-deterministic calls in workflow bodies |
+| `suspendo-spring` / `suspendo-spring-boot-starter` | Spring worker host, Boot autoconfiguration, health indicator, opt-in admin endpoints (0.12.0 train) |
+| `suspendo-micrometer` | Micrometer gauges and the step-duration timer |
+| `suspendo-detekt` | detekt rule set: flags non-deterministic, blocking, and stdout-writing calls in workflow bodies |
 | `suspendo-test` | testkit with virtual time and fault injection |
 
 ## Community

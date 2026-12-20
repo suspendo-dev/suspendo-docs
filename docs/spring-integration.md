@@ -80,7 +80,9 @@ scan or `registerBean(SuspendoSettings::class.java)` without a supplier), its
 
 Under Spring Boot the starter's `@ConfigurationProperties("suspendo")`
 (`SuspendoProperties`) binds the same properties (relaxed binding, plain
-millisecond values) without any settings bean.
+millisecond values) without any settings bean. Two more property groups live
+with their features below: the [retention prune](#retention-scheduled-prune)
+loop and the [admin endpoints](#admin-endpoints).
 
 ## Workers today: no adoption loop
 
@@ -167,6 +169,68 @@ fun suspendoRetentionPruner(journal: Journal) =
 ```
 
 Every completed prune batch is reported to `SuspendoPruneListener` beans — the [Micrometer](metrics.md#retention-meters) `suspendo.retention.pruned` counter wires in there.
+
+## Admin endpoints
+
+!!! note "Ships on the 0.12.0 train — not on Maven Central yet"
+    The admin endpoints are on library `main` (issues [#293](https://github.com/suspendo-dev/suspendo/issues/293) and [#294](https://github.com/suspendo-dev/suspendo/issues/294)); the latest published release is `0.11.0`. To use them today, publish `main` with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+
+The starter serves the Spring Boot counterpart of the [Ktor plugin's admin routes](ktor-plugin.md#admin-routes-run-listing-over-http) as one functional Spring MVC `RouterFunction` bean, mounted under `suspendo.admin.base-path`. It is disabled by default — the same security-first opt-in as the Ktor `admin { ... }` block: with `suspendo.admin.enabled` absent or `false`, no admin router is registered.
+
+```yaml
+suspendo:
+  admin:
+    enabled: true
+    base-path: /admin   # default
+```
+
+| Property | Default | Meaning |
+|---|---|---|
+| `suspendo.admin.enabled` | `false` | registers the admin router; absent or `false` → no admin router is registered |
+| `suspendo.admin.base-path` | `/admin` | path prefix the endpoints mount under (the Ktor `admin { ... }` block's default base path) |
+
+The router is registered only when all three conditions hold: a `Journal` bean exists (the same posture as the rest of the autoconfiguration), Spring MVC's `RouterFunction` is on the classpath, and `suspendo.admin.enabled` is `true`. The starter declares `spring-webmvc` as `compileOnly` and ships no JSON library: the endpoints are served by the application's own Spring MVC dispatcher and rendered by its own Jackson message converters, so the application brings its web stack (for example `spring-boot-starter-web`). Without it the autoconfiguration backs off silently — no router bean, no startup failure.
+
+One gate covers both halves: the read endpoints (run listing, run snapshot, queue views, retention count) and the write endpoints (run retry / kill, queue requeue / dead-letter, bounded retention prune) live in the same router, so `suspendo.admin.enabled` turns them on and off together.
+
+### Routes
+
+`{basePath}` below is `suspendo.admin.base-path`. Every answer, success or error, is `application/json`; each error is a body with one field, `{"error": "<reason>"}`.
+
+| Route | 200 / 202 | 404 | 409 | 501 |
+|---|---|---|---|---|
+| `GET {basePath}/runs` | `200` JSON array | — | — | lacks `RunListing` |
+| `GET {basePath}/runs/{workflowId}` | `200` run summary | unknown id | — | lacks `RunListing` |
+| `GET {basePath}/runs/{workflowId}/snapshot` | `200` run snapshot (header, steps, timers, open waits) | never-started id | — | lacks `RunQuery` |
+| `POST {basePath}/runs/{workflowId}/retry` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
+| `POST {basePath}/runs/{workflowId}/kill` | `202` accepted | unknown id | live lease held | lacks `AdminWriteOps` |
+| `GET {basePath}/queues` | `200` JSON array of registered queues with `depth` and `dead` counts | — | — | lacks `QueueJournal` |
+| `GET {basePath}/queues/{queueName}/items?status=&limit=` | `200` JSON array (`limit` default 50, capped 500) | unknown queue | — | lacks `QueueJournal` |
+| `POST {basePath}/queues/{queueName}/items/{itemId}/requeue` | `202` requeued | unknown item | not a requeueable terminal state (`FAILED`/`DEAD` only) | lacks `QueueJournal` |
+| `POST {basePath}/queues/{queueName}/items/{itemId}/dead-letter` | `202` dead-lettered | unknown item | item already terminal (`COMPLETED` / `FAILED` / `DEAD`) — `deadLetterItem` would be a no-op | lacks `QueueJournal` |
+| `GET {basePath}/retention/count?retention=` | `200` prunable-run count (dry run — deletes nothing) | — | — | lacks `RetentionOps` |
+| `POST {basePath}/retention/prune?retention=&batchSize=` | `200` per-table `PruneResult` counts (one bounded prune) | — | — | lacks `RetentionOps` |
+
+The queue item routes answer `400` for an invalid `itemId` path segment or an invalid `status` / `limit` query value. The retention routes answer `400` for a missing, unparsable, or negative `retention` (an ISO-8601 duration, parsed with `java.time.Duration.parse`) or an invalid `batchSize` (a positive integer, defaulting to 100 and capped at 1000) — the same rules and message texts as the Ktor routes.
+
+Each route family binds to an optional journal capability — `dev.suspendo.core.RunListing` for the listing and the single-run lookup, `RunQuery` for the snapshot, `AdminWriteOps` for retry / kill, `QueueJournal` for the queue routes, and `RetentionOps` for the retention routes. An absent capability never fails startup: its routes answer `501` with a reason naming the missing interface (`journal does not implement the dev.suspendo.core.RunListing capability — run listing is unavailable`) while the other routes serve. `PostgresJournal` implements all five; `SqliteJournal` and the testkit `InMemoryJournal` implement all but `AdminWriteOps`, so there `retry` and `kill` answer `501` while every other route serves.
+
+The queue routes cover the queues declared through `SuspendoQueueSpecs` beans ([Wiring into Spring Boot](queues.md#wiring-into-spring-boot)); `retry` / `kill` carry the same semantics as their [Ktor twins](ktor-plugin.md#admin-routes-run-listing-over-http), and the snapshot is [`Suspendo.queryRun`'s answer](run-query.md).
+
+### What the Boot surface does not carry
+
+The JSON bodies are the Ktor wire shapes under the same DTO names, so a dashboard reading the Ktor routes reads the Boot endpoints unchanged — except for the differences stated here. The Boot surface is smaller than the Ktor `admin { ... }` surface:
+
+- no schedule routes — `GET {basePath}/schedules` and pause / resume / trigger / delete / backfill exist on Ktor only ([scheduled workflows](scheduled-workflows.md#admin-http-routes));
+- no side-effect resolution routes — `GET {basePath}/side-effects/unknown` and resolve-complete / resolve-fail / allow-retry exist on Ktor only ([side effects](side-effects.md));
+- no queue pause / resume — `POST {basePath}/queues/{queueName}/pause` and `/resume` exist on Ktor only ([queues](queues.md#admin-surface)), and the `GET {basePath}/queues` summaries carry no `paused` field;
+- no listing filters — `GET {basePath}/runs` takes no query parameters and always answers the unfiltered listing, where the Ktor route takes the `since` / `limit` keyset filters ([The RunListing capability](ktor-plugin.md#the-runlisting-capability)).
+
+Both prune bodies render `PruneResult` whole, `eventsDeleted` included — the Ktor DTO dropped that count from 0.7.0 until [suspendo#333](https://github.com/suspendo-dev/suspendo/issues/333) fixed it on the 0.12.0 train. And where Ktor refuses to install `admin { ... }` on a journal without `RunListing`, the Boot router registers regardless and answers `501` route by route.
+
+### Protect the prefix
+
+Protect `{basePath}` in production (your Spring Security filter chain or network policy) — the endpoints expose journal state to anyone who can reach them, and because the write routes share the same `suspendo.admin.enabled` gate, that caller can also retry, kill, requeue, dead-letter, and prune. The starter ships no authentication of its own.
 
 ## Shutdown: what happens, in order
 

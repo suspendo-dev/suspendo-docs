@@ -20,7 +20,7 @@ install(Suspendo) {
   fails at startup.
 - `workers` — number of placeholder worker coroutines; they pull nothing today (no adoption loop is wired — see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 - `drainTimeout` — upper bound for the shutdown drain.
-- `admin { ... }` — optional; enables the read-only admin routes
+- `admin { ... }` — optional; enables the admin routes (the reads, plus the write routes when the journal implements `AdminWriteOps`)
   (see [Admin routes](#admin-routes-run-listing-over-http)).
 - `timers { ... }` — optional; runs the durable-sleep poller with the
   application, cancelled before the shutdown drain
@@ -192,6 +192,8 @@ Each `RunSummary` carries:
 | `leaseUntil` | when that lease expires, or `null` |
 
 Runs are listed in deterministic `workflowId` order — the stable order admin tooling renders.
+
+Both the route and the capability take optional filters (issue [#287](https://github.com/suspendo-dev/suspendo/issues/287)): `GET {basePath}/runs?since=<ISO-8601 instant>&limit=<positive integer>` and `journal.runs(RunListFilter(since = ..., limit = ...))` list only runs whose `lastActivityAt` is **strictly after** `since` — a keyset cursor: re-fetch with the previous page's last `lastActivityAt` and it is never repeated — capped at `limit` rows of the same deterministic order. Every SQL backend applies both inside its query (`HAVING max(updated_at) > ?` / `LIMIT ?`), never by trimming an unbounded result, and an absent parameter means unfiltered — the route deliberately has no default page size. An invalid value answers `400` before the journal is consulted; a non-positive `limit` fails the capability call fast; the testkit `InMemoryJournal`, which records no timestamps, honestly lists nothing for a given `since`.
 
 Backend semantics:
 

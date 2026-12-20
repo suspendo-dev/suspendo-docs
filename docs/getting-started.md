@@ -30,14 +30,14 @@ suspendo-ktor = { module = "io.github.suspendo-dev:suspendo-ktor", version.ref =
 suspendo-postgres = { module = "io.github.suspendo-dev:suspendo-postgres", version.ref = "suspendo" }
 ```
 
-Suspendo keeps its state in journal tables in your Postgres. The `suspendo-postgres` module ships the schema as classpath migration resources (`db/V1` … `db/V12`) and **never auto-migrates** — you apply them, in order, against your database. The workflow engine itself only needs the first one:
+Suspendo keeps its state in journal tables in your Postgres. The `suspendo-postgres` module ships the schema as classpath migration resources (`db/V1` … `db/V13`) and **never auto-migrates** — you apply them, in order, against your database. The workflow engine itself only needs the first one:
 
 ```bash
 psql "$DATABASE_URL" \
   -f /path/to/suspendo/suspendo-postgres/src/main/resources/db/V1__create_step_journal.sql
 ```
 
-V1 creates the step journal, the timer journal, and the workflow run-header table. The later migrations are additive and belong to optional features — V2 side effects, V3 schedules, V4 signals, V5 queues, V6 the queue failure policy, V7 updates, V8 the retention indexes, V9 outbound events, V10 the queue controls, V11 the admin run fence, V12 the step schema hash ([D10 v2](workflow-versioning.md)) — so apply the ones your application uses (or all of them) in order; each feature page names the migration it requires. The columns and the completion semantics are documented on the [Postgres journal](postgres-journal.md) page. `SqliteJournal` needs none of this: it provisions and upgrades its own schema on open.
+V1 creates the step journal, the timer journal, and the workflow run-header table. The later migrations are additive and belong to optional features — V2 side effects, V3 schedules, V4 signals, V5 queues, V6 the queue failure policy, V7 updates, V8 the retention indexes, V9 outbound events, V10 the queue controls, V11 the admin run fence, V12 the step schema hash ([D10 v2](workflow-versioning.md)), V13 the queue pause gate ([pausing and resuming a queue](queues.md#pausing-and-resuming-a-queue)) — so apply the ones your application uses (or all of them) in order; each feature page names the migration it requires. The columns and the completion semantics are documented on the [Postgres journal](postgres-journal.md) page. `SqliteJournal` needs none of this: it provisions and upgrades its own schema on open.
 
 ## 2. Your first durable workflow
 
