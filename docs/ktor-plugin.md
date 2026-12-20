@@ -20,7 +20,7 @@ install(Suspendo) {
   fails at startup.
 - `workers` — number of placeholder worker coroutines; they pull nothing today (no adoption loop is wired — see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 - `drainTimeout` — upper bound for the shutdown drain.
-- `admin { ... }` — optional; enables the read-only admin routes
+- `admin { ... }` — optional; enables the admin routes (the reads, plus the write routes when the journal implements `AdminWriteOps`)
   (see [Admin routes](#admin-routes-run-listing-over-http)).
 - `timers { ... }` — optional; runs the durable-sleep poller with the
   application, cancelled before the shutdown drain

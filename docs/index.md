@@ -64,9 +64,9 @@ Runnable apps for each of these stories live in the [examples](https://github.co
 | `suspendo-postgres` | journal & lease storage on Postgres |
 | `suspendo-sqlite` | journal backend for tests and small deployments |
 | `suspendo-ktor` | Ktor plugin: worker lifecycle, drain-aware shutdown, admin routes |
-| `suspendo-spring` / `suspendo-spring-boot-starter` | Spring worker host, Boot autoconfiguration, health indicator |
-| `suspendo-micrometer` | Micrometer gauges |
-| `suspendo-detekt` | detekt rule set: flags non-deterministic calls in workflow bodies |
+| `suspendo-spring` / `suspendo-spring-boot-starter` | Spring worker host, Boot autoconfiguration, health indicator, opt-in admin endpoints (0.12.0 train) |
+| `suspendo-micrometer` | Micrometer gauges and the step-duration timer |
+| `suspendo-detekt` | detekt rule set: flags non-deterministic, blocking, and stdout-writing calls in workflow bodies |
 | `suspendo-test` | testkit with virtual time and fault injection |
 
 ## Community
