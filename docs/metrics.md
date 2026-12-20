@@ -72,7 +72,7 @@ Incrementing before `bindTo` fails fast with `IllegalStateException` instead of 
 
 ## The web console's Metrics page
 
-The opt-in [web console](console.md#metrics) (ships in 0.12.0) has a Metrics page that reads the same journal capabilities these gauges poll — steps by status through `StepStatusCounts`, queue depth and dead through `QueueJournal` over the declared specs — plus schedule rows by status and the open-waits total across every listed run. It depends on nothing in `suspendo-micrometer` and registers no meter: a number renders only when an operator loads the page, so it is a page for a human, not a monitoring feed. Three meters the page does not read — `suspendo.sideeffects.unknown`, `suspendo.step.schema.mismatch`, `suspendo.step.duration` — it links to instead, and only when the host sets the console's `metricsPath`; those live here, in your metrics system.
+The opt-in [web console](console.md#metrics) (ships in 0.12.0) has a Metrics page that reads the same journal capabilities these gauges poll — steps by status through `StepStatusCounts`, queue depth and dead through `QueueJournal` over the declared specs — plus unknown side effects (the count the `suspendo.sideeffects.unknown` gauge scrapes), schedule rows by status, and the open-waits total across every listed run. It depends on nothing in `suspendo-micrometer` and registers no meter: a number renders only when an operator loads the page, so it is a page for a human, not a monitoring feed. The meters the page does not read — `suspendo.retention.pruned`, `suspendo.step.schema.mismatch`, `suspendo.step.duration` — it links to instead, and only when the host sets the console's `metricsPath`; those live here, in your metrics system.
 
 ## Journal capability semantics
 

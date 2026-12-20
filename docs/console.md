@@ -84,7 +84,7 @@ Each page declares the journal capability it needs. A page whose capability the 
 
 > This page needs a journal implementing dev.suspendo.core.RunQuery — the bound journal does not provide it.
 
-The same rule keeps the console from showing a button it cannot back: the Retry run / Kill run forms render only when the journal implements `AdminWriteOps`, and a queue row offers only the actions its status allows. With the [testkit](testkit.md) `InMemoryJournal` the console installs and serves every read page, but the Run detail page carries no action forms — the testkit journals implement none of the write capabilities, by design.
+The same rule keeps the console from showing a button it cannot back: the Retry run / Kill run forms render only when the journal implements `AdminWriteOps`, and a queue row offers only the actions its status allows. With the [testkit](testkit.md) `InMemoryJournal` the console installs and serves every page, and every form except the Run detail page's Retry run and Kill run — the testkit journal implements the side-effect, retention, queue, and schedule operations, but not `AdminWriteOps`.
 
 | Situation | Answer |
 |---|---|
@@ -230,13 +230,14 @@ Three blocks, in page order:
 | Panel item | Reads | Through |
 |---|---|---|
 | Steps by status | stored step rows per status — every status rendered, absent ones `0` | `StepStatusCounts` |
+| Unknown side effects | intents awaiting operator resolution — the count the `suspendo.sideeffects.unknown` gauge scrapes | `SideEffectResolutionOps` |
 | Queues | pending depth and dead count per declared `queueSpecs` | `QueueJournal` |
 | Schedules | persisted schedule rows per status | `ScheduleJournal` |
 | Open waits | the total across every listed run | `RunQuery` |
 
-Every number is read from the journal when the page is rendered — the console caches no count and reads no meter. The open-waits total is the expensive one: `RunQuery` is per-run, so the count queries each listed run's snapshot — the same whole-listing materialization as the Runs page, stated on the page. A missing capability renders its item's notice in place (`This panel needs a journal implementing dev.suspendo.core.QueueJournal — the bound journal does not provide it.`).
+Every number is read from the journal when the page is rendered — the console caches no count and reads no meter. The Unknown side effects item links to the [Side effects](#side-effects) list, where the intents are resolved. The open-waits total is the expensive one: `RunQuery` is per-run, so the count queries each listed run's snapshot — the same whole-listing materialization as the Runs page, stated on the page. A missing capability renders its item's notice in place (`This panel needs a journal implementing dev.suspendo.core.QueueJournal — the bound journal does not provide it.`).
 
-The page's **Event-time meters** block lists `suspendo.sideeffects.unknown`, `suspendo.step.schema.mismatch`, and `suspendo.step.duration`. They live in the host's metrics system, which the console module does not depend on, so the page **links** them and renders no number for them: with `metricsPath` set each is a link to `<metricsPath>/<meter-name>` (the Micrometer metrics-endpoint convention — `metricsPath = "/actuator/metrics"` links `/actuator/metrics/suspendo.step.schema.mismatch`); with it unset they render as plain names beside a note pointing at the knob. The meters themselves are on the [Metrics](metrics.md) page; the unknown-outcome intents that `suspendo.sideeffects.unknown` counts are the rows of the [Side effects](#side-effects) list.
+The page's **Event-time meters** block lists `suspendo.retention.pruned`, `suspendo.step.schema.mismatch`, and `suspendo.step.duration` — meters recorded when something happens (a completed prune batch, a replay-time schema mismatch, a first-run step completion), which no journal row can replay. They live in the host's metrics system, which the console module does not depend on, so the page **links** them and renders no number for them: with `metricsPath` set each is a link to `<metricsPath>/<meter-name>` (the Micrometer metrics-endpoint convention — `metricsPath = "/actuator/metrics"` links `/actuator/metrics/suspendo.step.schema.mismatch`); with it unset they render as plain names beside a note pointing at the knob. The meters themselves are on the [Metrics](metrics.md) page. The `suspendo.sideeffects.unknown` gauge is not among them: it is a journal count, so the page renders it as a number (above) instead of a link.
 
 There is **no schema-mismatches page** — a mismatch is journaled nowhere as "mismatched", so there is no list to render. The console's whole mismatch surface is the run detail page's Schema hash column and the Result column's drift message — the observable the [`suspendo.step.schema.mismatch` counter](metrics.md#schema-mismatch-counter) counts at replay time.
 
