@@ -226,7 +226,7 @@ The JSON bodies are the Ktor wire shapes under the same DTO names, so a dashboar
 - no queue pause / resume — `POST {basePath}/queues/{queueName}/pause` and `/resume` exist on Ktor only ([queues](queues.md#admin-surface)), and the `GET {basePath}/queues` summaries carry no `paused` field;
 - no listing filters — `GET {basePath}/runs` takes no query parameters and always answers the unfiltered listing, where the Ktor route takes the `since` / `limit` keyset filters ([The RunListing capability](ktor-plugin.md#the-runlisting-capability)).
 
-One difference runs the other way: the Boot prune body renders `PruneResult` whole, including `eventsDeleted`, where the Ktor `RetentionPruneDto` stops at `queueItemsDeleted`. And where Ktor refuses to install `admin { ... }` on a journal without `RunListing`, the Boot router registers regardless and answers `501` route by route.
+Both prune bodies render `PruneResult` whole, `eventsDeleted` included — the Ktor DTO dropped that count from 0.7.0 until [suspendo#333](https://github.com/suspendo-dev/suspendo/issues/333) fixed it on the 0.12.0 train. And where Ktor refuses to install `admin { ... }` on a journal without `RunListing`, the Boot router registers regardless and answers `501` route by route.
 
 ### Protect the prefix
 
