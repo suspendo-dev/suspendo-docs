@@ -9,7 +9,7 @@ The `suspendo-micrometer` module binds Suspendo's journals to [Micrometer](https
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-micrometer:0.9.0")
+    implementation("io.github.suspendo-dev:suspendo-micrometer:0.12.0")
 }
 ```
 
@@ -27,7 +27,7 @@ Every meter follows Micrometer's lowercase dot-separated `suspendo.*` naming con
 | `suspendo.retention.prunable` | Gauge | `runs` | Number of terminal runs currently prunable — the `RetentionOps.countPrunable` dry run with the retention configured at bind time (D20) | plus any caller-supplied tags |
 | `suspendo.retention.pruned` | Counter | — | Rows deleted by retention pruning, incremented per completed prune batch from the honest `PruneResult` | `table` (`runs`, `steps`, `timers`, `signals`, `signal_waits`, `side_effects`, `queue_items`, `events`), plus any caller-supplied tags |
 | `suspendo.step.schema.mismatch` | Counter | — | Replayed steps whose journaled schema hash differs from the hash the current code computes — incremented only under `SchemaMismatchPolicy.WARN_AND_CONTINUE` (D10 v2) | plus any caller-supplied tags |
-| `suspendo.step.duration` | Timer | — | Duration of first-run step executions — one sample per first-run step completion, measured on the engine's injected clock from the start of the first attempt to the journaled completion (every retry backoff wait included); replays and failures never record (0.12.0 train) | none by default, plus any caller-supplied tags |
+| `suspendo.step.duration` | Timer | — | Duration of first-run step executions — one sample per first-run step completion, measured on the engine's injected clock from the start of the first attempt to the journaled completion (every retry backoff wait included); replays and failures never record (0.12.0) | none by default, plus any caller-supplied tags |
 
 The `status` tag carries the exact `dev.suspendo.core.StepStatus` enum values exposed by `StepStatusCounts`:
 
@@ -57,7 +57,7 @@ The binder is `SuspendoRetentionMetrics(journal, retention)`; the retention has 
 
 ## Step duration timer
 
-`suspendo.step.duration` (issue [#288](https://github.com/suspendo-dev/suspendo/issues/288)) is the first duration histogram — a Micrometer `Timer` that takes one sample per **first-run** step completion. It ships on the 0.12.0 train: the binder is on library `main` and reaches Maven Central with that release. The engine carries no metrics dependency — it fires `Suspendo.workflow`'s `onStepCompleted` hook once the `Completed` outcome is journaled, carrying a `StepCompletedEvent` (workflow id, step name, duration, completing attempt), and the binder records the event's duration. The duration is measured on the engine's injected `Clock` from the start of the step's first attempt to the journaled completion, so a step that completed after retries carries every backoff wait in its sample. Two things are never recorded: replays — a completed record short-circuits the step before the execution loop, so re-invoking the same id adds no sample — and failures — a failed step journals a `Failed` outcome and throws, and no event fires.
+`suspendo.step.duration` (issue [#288](https://github.com/suspendo-dev/suspendo/issues/288)) is the first duration histogram — a Micrometer `Timer` that takes one sample per **first-run** step completion. The binder shipped in 0.12.0. The engine carries no metrics dependency — it fires `Suspendo.workflow`'s `onStepCompleted` hook once the `Completed` outcome is journaled, carrying a `StepCompletedEvent` (workflow id, step name, duration, completing attempt), and the binder records the event's duration. The duration is measured on the engine's injected `Clock` from the start of the step's first attempt to the journaled completion, so a step that completed after retries carries every backoff wait in its sample. Two things are never recorded: replays — a completed record short-circuits the step before the execution loop, so re-invoking the same id adds no sample — and failures — a failed step journals a `Failed` outcome and throws, and no event fires.
 
 Like the schema-mismatch counter below, the binder (`SuspendoStepDurationMetrics(tags)`) is event-fed — there is no journal capability to probe. By default it is a single untagged histogram (the binder configures no percentile histogram): step names are user-defined, so a `step` tag would grow meter cardinality without bound. A host that wants per-step series owns that decision — the event carries the step name, so wrap the handler and record onto your own tagged timers. The timer is created at bind time at zero, so the series exists before the first completion; recording before `bindTo` fails fast with `IllegalStateException` instead of dropping the sample silently. Bind the binder, then pass its handler at the workflow call sites:
 
@@ -87,7 +87,7 @@ Incrementing before `bindTo` fails fast with `IllegalStateException` instead of 
 
 ## The web console's Metrics page
 
-The opt-in [web console](console.md#metrics) (ships in 0.12.0) has a Metrics page that reads the same journal capabilities these gauges poll — steps by status through `StepStatusCounts`, queue depth and dead through `QueueJournal` over the declared specs — plus unknown side effects (the count the `suspendo.sideeffects.unknown` gauge scrapes), schedule rows by status, and the open-waits total across every listed run. It depends on nothing in `suspendo-micrometer` and registers no meter: a number renders only when an operator loads the page, so it is a page for a human, not a monitoring feed. The meters the page does not read — `suspendo.retention.pruned`, `suspendo.step.schema.mismatch`, `suspendo.step.duration` — it links to instead, and only when the host sets the console's `metricsPath`; those live here, in your metrics system.
+The opt-in [web console](console.md#metrics) (since 0.12.0) has a Metrics page that reads the same journal capabilities these gauges poll — steps by status through `StepStatusCounts`, queue depth and dead through `QueueJournal` over the declared specs — plus unknown side effects (the count the `suspendo.sideeffects.unknown` gauge scrapes), schedule rows by status, and the open-waits total across every listed run. It depends on nothing in `suspendo-micrometer` and registers no meter: a number renders only when an operator loads the page, so it is a page for a human, not a monitoring feed. The meters the page does not read — `suspendo.retention.pruned`, `suspendo.step.schema.mismatch`, `suspendo.step.duration` — it links to instead, and only when the host sets the console's `metricsPath`; those live here, in your metrics system.
 
 ## Journal capability semantics
 
@@ -148,8 +148,8 @@ To enable auto-binding in Spring Boot, add `suspendo-micrometer` alongside a `Me
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.9.0")
-    implementation("io.github.suspendo-dev:suspendo-micrometer:0.9.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.12.0")
+    implementation("io.github.suspendo-dev:suspendo-micrometer:0.12.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```

@@ -5,7 +5,7 @@
 The `suspendo-spring` module wires Suspendo's worker coroutines into the Spring application lifecycle (design notes, [D6](design-notes.md)): they start at context refresh and drain cleanly on context close — the same drain-aware semantics as the [Ktor plugin](ktor-plugin.md), in SmartLifecycle shape. The lifecycle starts no adoption loop today: the workers poll a stub that always reports "no work", so nothing is pulled from the journal and no orphaned run is adopted by the lifecycle itself (see [Workers today: no adoption loop](#workers-today-no-adoption-loop)).
 
 !!! note "Released"
-    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter):0.9.0`. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+    Both modules — plain Spring wiring (`suspendo-spring`) and the Spring Boot autoconfiguration starter (`suspendo-spring-boot-starter`, Boot 3.x) — are published to Maven Central as `io.github.suspendo-dev:suspendo-spring(-boot-starter)` — `0.12.0` on the release train this page documents. To build against unreleased library `main` instead, publish it with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 ## Plain Spring (no Boot)
 
@@ -37,7 +37,7 @@ Add the starter dependency — it pulls `suspendo-spring` (and
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.9.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.12.0")
 }
 ```
 
@@ -119,7 +119,7 @@ the starter does not force the jar:
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.9.0")
+    implementation("io.github.suspendo-dev:suspendo-spring-boot-starter:0.12.0")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 }
 ```
@@ -172,9 +172,6 @@ Every completed prune batch is reported to `SuspendoPruneListener` beans — the
 
 ## Admin endpoints
 
-!!! note "Ships on the 0.12.0 train — not on Maven Central yet"
-    The admin endpoints are on library `main` (issues [#293](https://github.com/suspendo-dev/suspendo/issues/293) and [#294](https://github.com/suspendo-dev/suspendo/issues/294)); the latest published release is `0.11.0`. To use them today, publish `main` with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
-
 The starter serves the Spring Boot counterpart of the [Ktor plugin's admin routes](ktor-plugin.md#admin-routes-run-listing-over-http) as one functional Spring MVC `RouterFunction` bean, mounted under `suspendo.admin.base-path`. It is disabled by default — the same security-first opt-in as the Ktor `admin { ... }` block: with `suspendo.admin.enabled` absent or `false`, no admin router is registered.
 
 ```yaml
@@ -226,7 +223,7 @@ The JSON bodies are the Ktor wire shapes under the same DTO names, so a dashboar
 - no queue pause / resume — `POST {basePath}/queues/{queueName}/pause` and `/resume` exist on Ktor only ([queues](queues.md#admin-surface)), and the `GET {basePath}/queues` summaries carry no `paused` field;
 - no listing filters — `GET {basePath}/runs` takes no query parameters and always answers the unfiltered listing, where the Ktor route takes the `since` / `limit` keyset filters ([The RunListing capability](ktor-plugin.md#the-runlisting-capability)).
 
-Both prune bodies render `PruneResult` whole, `eventsDeleted` included — the Ktor DTO dropped that count from 0.7.0 until [suspendo#333](https://github.com/suspendo-dev/suspendo/issues/333) fixed it on the 0.12.0 train. And where Ktor refuses to install `admin { ... }` on a journal without `RunListing`, the Boot router registers regardless and answers `501` route by route.
+Both prune bodies render `PruneResult` whole, `eventsDeleted` included — the Ktor DTO dropped that count from 0.7.0 until [suspendo#333](https://github.com/suspendo-dev/suspendo/issues/333) fixed it in 0.12.0. And where Ktor refuses to install `admin { ... }` on a journal without `RunListing`, the Boot router registers regardless and answers `501` route by route.
 
 ### Protect the prefix
 
