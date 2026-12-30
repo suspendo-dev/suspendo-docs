@@ -4,8 +4,8 @@
 
 `suspendo-console` is the embedded operator console (design notes, [D25](design-notes.md#core-bets) — milestone 18): one more opt-in install on the Ktor application the engine already lives in. No orchestrator, no second server, no SPA bundle — plain HTML answered by Ktor routes, every action a `<form method="post">` answered by a redirect. Its pages read and write the same core capabilities the [admin routes](ktor-plugin.md#admin-routes-run-listing-over-http) read and write, so the operation behind a console form is the operation a script gets from `admin { ... }`. The console is those routes' sibling, never their client: it consumes the journal directly and never calls their HTTP.
 
-!!! note "Status: ships in 0.12.0"
-    The console is unreleased — the latest published release is 0.11.0 — and is not on Maven Central yet. Until 0.12.0 ships, build against library `main`: publish it locally and depend on `io.github.suspendo-dev:suspendo-console:0.12.0-SNAPSHOT` from `mavenLocal()` ([bleeding edge](getting-started.md#bleeding-edge-local-development)).
+!!! note "On Maven Central"
+    `suspendo-console` shipped in `0.12.0` — the 10th published module (`io.github.suspendo-dev:suspendo-console`). Building against unreleased library `main` instead? See [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 !!! warning "Bring your own auth — console forms mutate journal state"
     The console ships no login, no user store, no token check, and no CSRF tokens. It mounts plain routes into *your* Ktor `Application`, so your own authentication and authorization middleware guards them exactly like your own routes — or your network policy does. Guard every request under `basePath`, the `POST`s included: console forms kill and retry runs, prune journal history, dead-letter and requeue queue items, pause, resume, trigger, and backfill schedules, and resolve side effects.
@@ -14,7 +14,7 @@
 
 ```kotlin
 dependencies {
-    implementation("io.github.suspendo-dev:suspendo-console:0.12.0") // ships in 0.12.0 — see the status note above
+    implementation("io.github.suspendo-dev:suspendo-console:0.12.0")
 }
 ```
 

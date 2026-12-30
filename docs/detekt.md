@@ -3,7 +3,7 @@
 Suspendo replays a workflow body from the top after a crash, skipping completed `step { ... }` blocks and returning their journaled payloads ([D2](design-notes.md#core-bets)). A wall-clock read, a random value, a real-time sleep, or unjournaled I/O executed outside `step { ... }` can therefore return a different value on replay and silently diverge the workflow's control flow. The `suspendo-detekt` module is an opt-in [detekt](https://detekt.dev) plugin that catches the common offenders at build time — design decision [D14](design-notes.md#core-bets) Tier 1: static analysis instead of the rejected KSP/IR compiler plugins and runtime sandboxing, so workflows stay plain `suspend` functions.
 
 !!! note "On Maven Central"
-    `suspendo-detekt` has been a published Maven Central artifact (`io.github.suspendo-dev:suspendo-detekt`) since `0.3.0` — the 8th of the nine published modules. Building against unreleased library `main` instead? See [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+    `suspendo-detekt` has been a published Maven Central artifact (`io.github.suspendo-dev:suspendo-detekt`) since `0.3.0` — one of the ten published modules. Building against unreleased library `main` instead? See [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
 
 ## The rules
 
@@ -12,11 +12,8 @@ The plugin ships one rule set with three rules, each active by default:
 | Rule set | Rule | Since | Flags inside `workflow { ... }` outside `step { ... }` |
 |---|---|---|---|
 | `suspendo` | `NonDeterministicCallInWorkflow` | 0.3.0 | calls that can return a different value on replay and silently diverge the workflow's control flow |
-| `suspendo` | `BlockingCallInWorkflow` | 0.12.0 train | calls that park the workflow worker thread and re-execute on crash replay |
-| `suspendo` | `PrintlnInWorkflow` | 0.12.0 train | stdout writes that print again on every crash replay |
-
-!!! note "Ships on the 0.12.0 train — not on Maven Central yet"
-    `BlockingCallInWorkflow` and `PrintlnInWorkflow` are on library `main`; the latest published release is `0.11.0`, and its `suspendo-detekt` artifact carries `NonDeterministicCallInWorkflow` only. To lint with all three today, publish `main` with `./gradlew publishToMavenLocal` and see [Getting started: bleeding edge](getting-started.md#bleeding-edge-local-development).
+| `suspendo` | `BlockingCallInWorkflow` | 0.12.0 | calls that park the workflow worker thread and re-execute on crash replay |
+| `suspendo` | `PrintlnInWorkflow` | 0.12.0 | stdout writes that print again on every crash replay |
 
 The rule set is built against detekt `1.23.x`. All three rules share one scope: inside any lambda passed to `workflow` (for example `Suspendo.workflow(id, journal) { ... }`), a rule flags calls **outside** a nested `step { ... }` block, and all three accept the same escape hatches — move the call into `step { ... }`, `@Suppress` the rule by name, or allowlist the call with `ignoredCalls`.
 
@@ -101,7 +98,7 @@ detekt {
 }
 
 dependencies {
-    detektPlugins("io.github.suspendo-dev:suspendo-detekt:0.9.0")
+    detektPlugins("io.github.suspendo-dev:suspendo-detekt:0.12.0")
 }
 ```
 
@@ -157,5 +154,5 @@ One boundary worth naming: the rule set guards the workflow body (determinism, b
 
 - Rule source and rationale: the [`suspendo-detekt` module](https://github.com/suspendo-dev/suspendo/tree/main/suspendo-detekt)
 - `NonDeterministicCallInWorkflow` shipped in 0.3.0 ([roadmap](roadmap.md)) — issue [#78](https://github.com/suspendo-dev/suspendo/issues/78), PR [#84](https://github.com/suspendo-dev/suspendo/pull/84)
-- `BlockingCallInWorkflow` — issue [#295](https://github.com/suspendo-dev/suspendo/issues/295), PR [#311](https://github.com/suspendo-dev/suspendo/pull/311); `PrintlnInWorkflow` — issue [#296](https://github.com/suspendo-dev/suspendo/issues/296), PR [#313](https://github.com/suspendo-dev/suspendo/pull/313) — both on the 0.12.0 train
+- `BlockingCallInWorkflow` — issue [#295](https://github.com/suspendo-dev/suspendo/issues/295), PR [#311](https://github.com/suspendo-dev/suspendo/pull/311); `PrintlnInWorkflow` — issue [#296](https://github.com/suspendo-dev/suspendo/issues/296), PR [#313](https://github.com/suspendo-dev/suspendo/pull/313) — both since 0.12.0
 - Design decision [D14](design-notes.md#core-bets) in the [design notes](design-notes.md)

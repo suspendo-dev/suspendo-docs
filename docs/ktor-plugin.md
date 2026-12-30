@@ -140,7 +140,7 @@ answer `400` for a missing, unparsable, or negative `retention` (an ISO-8601
 duration, parsed with `java.time.Duration.parse`) or an invalid `batchSize`
 (a positive integer, capped at 1000).
 
-Most of the operations in this table are also offered by the opt-in [web console](console.md#console-forms-and-the-admin-routes) (ships in 0.12.0) as plain HTML forms over the same capabilities — its forms-versus-routes table lists which, and which operations have no console form.
+Most of the operations in this table are also offered by the opt-in [web console](console.md#console-forms-and-the-admin-routes) (since 0.12.0) as plain HTML forms over the same capabilities — its forms-versus-routes table lists which, and which operations have no console form.
 
 Enabling admin with a journal that does not implement `RunListing` fails fast
 at startup with a clear message. Write routes bind optionally to
@@ -171,7 +171,7 @@ Deliberate scope choices:
 Protect `{basePath}` in production (auth middleware or network policy) —
 the routes expose journal state to anyone who can reach them.
 
-A web console over these same surfaces ships in 0.12.0 as the optional `suspendo-console` module ([web console](console.md), design notes [D25](design-notes.md#core-bets)): a second opt-in install in this same Ktor application — `install(SuspendoConsole) { journal = ... }`, independent of `install(Suspendo)` and of the `admin { ... }` block — your own middleware guards it (the console ships no auth of its own), server-rendered HTML with no JavaScript, reading and writing the same core capabilities these routes read and never their HTTP. Its forms mirror the run list, the per-run snapshot with retry/kill, the queue item requeue and dead-letter, the schedule pause/resume/trigger/backfill, the side-effect resolution, and the retention count and prune operations (queue pause/resume and schedule delete have no console form); the JSON contracts above are unchanged. Freshness is the reload — there are no live updates.
+A web console over these same surfaces has shipped since 0.12.0 as the optional `suspendo-console` module ([web console](console.md), design notes [D25](design-notes.md#core-bets)): a second opt-in install in this same Ktor application — `install(SuspendoConsole) { journal = ... }`, independent of `install(Suspendo)` and of the `admin { ... }` block — your own middleware guards it (the console ships no auth of its own), server-rendered HTML with no JavaScript, reading and writing the same core capabilities these routes read and never their HTTP. Its forms mirror the run list, the per-run snapshot with retry/kill, the queue item requeue and dead-letter, the schedule pause/resume/trigger/backfill, the side-effect resolution, and the retention count and prune operations (queue pause/resume and schedule delete have no console form); the JSON contracts above are unchanged. Freshness is the reload — there are no live updates.
 
 ### The RunListing capability
 
